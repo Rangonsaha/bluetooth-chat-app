@@ -14,13 +14,15 @@ class DeviceScanScreen extends ConsumerWidget {
     // Auto navigate to chat if connected
     ref.listen(bluetoothProvider.select((s) => s.isConnected), (previous, isConnected) {
       if (isConnected && (previous == false || previous == null) && context.mounted) {
-        final connectedDevice = state.connectedDevice;
+        final currentConnectedDevice = ref.read(bluetoothProvider).connectedDevice;
         Navigator.push(
           context,
           MaterialPageRoute(
             builder: (_) => ChatScreen(
-              deviceName: connectedDevice?.name ?? 'Connected Device',
-              deviceAddress: connectedDevice?.address,
+              deviceName: currentConnectedDevice?.name.isNotEmpty == true
+                  ? currentConnectedDevice!.name
+                  : 'Connected Device',
+              deviceAddress: currentConnectedDevice?.address,
             ),
           ),
         );
@@ -56,6 +58,53 @@ class DeviceScanScreen extends ConsumerWidget {
       body: Column(
         children: [
           if (state.isScanning) const LinearProgressIndicator(),
+
+          // Banner 0: Local Device Info (My Device Name & Address)
+          if (state.isBluetoothEnabled)
+            Container(
+              width: double.infinity,
+              color: Colors.blue.shade100,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor: Theme.of(context).colorScheme.primary.withAlpha(40),
+                    child: Icon(
+                      Icons.smartphone,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'My Device: ${state.localAdapterName ?? "This Device"}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: Colors.black87,
+                          ),
+                        ),
+                        Text(
+                          (state.localAdapterAddress != null &&
+                                  state.localAdapterAddress != '02:00:00:00:00:00')
+                              ? 'Address: ${state.localAdapterAddress}'
+                              : 'Address: (Protected by Android Privacy)',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Colors.grey.shade800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Banner 1: Bluetooth OFF
           if (!state.isBluetoothEnabled)
@@ -162,7 +211,7 @@ class DeviceScanScreen extends ConsumerWidget {
               ),
             ),
 
-          // Server Listening Notice
+          // Server Listening Notice + Make Discoverable Option
           if (state.isBluetoothEnabled)
             Container(
               width: double.infinity,
@@ -178,8 +227,20 @@ class DeviceScanScreen extends ConsumerWidget {
                   const SizedBox(width: 8),
                   const Expanded(
                     child: Text(
-                      'App is listening for incoming chat connections',
+                      'Listening for incoming chat connections',
                       style: TextStyle(fontSize: 12, color: Colors.black87),
+                    ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      ref.read(bluetoothProvider.notifier).setDiscoverable(120);
+                    },
+                    icon: const Icon(Icons.visibility, size: 16),
+                    label: const Text('MAKE DISCOVERABLE', style: TextStyle(fontSize: 11)),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
                   ),
                 ],
@@ -222,9 +283,11 @@ class DeviceScanScreen extends ConsumerWidget {
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final device = state.pairedDevices[index];
+                        final isThisTileConnecting = state.isConnecting &&
+                            state.connectingDeviceAddress == device.address;
                         return DeviceTile(
                           device: device,
-                          isConnecting: state.isConnecting,
+                          isConnecting: isThisTileConnecting,
                           onTap: () => _connectToDevice(context, ref, device),
                         );
                       },
@@ -257,9 +320,11 @@ class DeviceScanScreen extends ConsumerWidget {
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final device = state.devices[index];
+                        final isThisTileConnecting = state.isConnecting &&
+                            state.connectingDeviceAddress == device.address;
                         return DeviceTile(
                           device: device,
-                          isConnecting: state.isConnecting,
+                          isConnecting: isThisTileConnecting,
                           onTap: () => _connectToDevice(context, ref, device),
                           onPair: () {
                             ref.read(bluetoothProvider.notifier).bondDevice(device.address);
@@ -284,11 +349,12 @@ class DeviceScanScreen extends ConsumerWidget {
   ) async {
     final success = await ref.read(bluetoothProvider.notifier).connect(device);
     if (success && context.mounted) {
+      final nameToShow = device.name.isNotEmpty ? device.name : 'Unknown Device';
       Navigator.push(
         context,
         MaterialPageRoute(
           builder: (_) => ChatScreen(
-            deviceName: device.name,
+            deviceName: nameToShow,
             deviceAddress: device.address,
           ),
         ),

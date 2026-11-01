@@ -10,8 +10,13 @@ class BluetoothDeviceModel extends BluetoothDeviceEntity {
   });
 
   factory BluetoothDeviceModel.fromBtcDevice(BtcDevice device, {bool isPaired = false}) {
+    final rawName = device.name ?? device.alias;
+    final validName = (rawName != null && rawName.trim().isNotEmpty && rawName.trim() != device.address)
+        ? rawName.trim()
+        : '';
+
     return BluetoothDeviceModel(
-      name: device.displayName,
+      name: validName,
       address: device.address,
       isPaired: isPaired,
       rssi: device.rssi,

@@ -1,6 +1,16 @@
 import 'dart:async';
 import 'package:flutter_classic_bluetooth/flutter_classic_bluetooth.dart';
 
+class ConnectionStatus {
+  final bool isConnected;
+  final String? deviceAddress;
+
+  const ConnectionStatus({
+    required this.isConnected,
+    this.deviceAddress,
+  });
+}
+
 class BluetoothDataSource {
   final FlutterClassicBluetooth bluetooth;
 
@@ -12,14 +22,16 @@ class BluetoothDataSource {
 
   final StreamController<String> _messageController =
       StreamController<String>.broadcast();
-  final StreamController<bool> _connectionStateController =
-      StreamController<bool>.broadcast();
+  final StreamController<ConnectionStatus> _connectionStateController =
+      StreamController<ConnectionStatus>.broadcast();
 
   BluetoothDataSource(this.bluetooth);
 
   Stream<String> get messages => _messageController.stream;
-  Stream<bool> get connectionState => _connectionStateController.stream;
+  Stream<ConnectionStatus> get connectionState =>
+      _connectionStateController.stream;
   Stream<BtcAdapterState> get adapterState => bluetooth.adapterState;
+  Stream<BtcDevice> get discoveryResults => bluetooth.discoveryResults;
 
   Future<bool> isBluetoothEnabled() async {
     return bluetooth.isEnabled();
@@ -27,6 +39,21 @@ class BluetoothDataSource {
 
   Future<bool> enableBluetooth() async {
     return bluetooth.enableBluetooth();
+  }
+
+  Future<String?> getAdapterName() async {
+    await checkAndRequestPermissions();
+    return bluetooth.getAdapterName();
+  }
+
+  Future<String?> getAdapterAddress() async {
+    await checkAndRequestPermissions();
+    return bluetooth.getAdapterAddress();
+  }
+
+  Future<bool> setDiscoverable({int durationSeconds = 120}) async {
+    await checkAndRequestPermissions();
+    return bluetooth.setDiscoverable(durationSeconds);
   }
 
   Future<bool> isLocationServiceRequired() async {
@@ -46,13 +73,32 @@ class BluetoothDataSource {
   }
 
   Future<bool> checkAndRequestPermissions() async {
-    var status = await bluetooth.checkPermissions();
+    const scopes = {
+      BtcPermission.scan,
+      BtcPermission.connect,
+      BtcPermission.advertise,
+    };
+    var status = await bluetooth.checkPermissions(permissions: scopes);
     if (status != BtcPermissionStatus.granted &&
         status != BtcPermissionStatus.notRequired) {
-      status = await bluetooth.requestPermissions();
+      status = await bluetooth.requestPermissions(permissions: scopes);
     }
-    return status == BtcPermissionStatus.granted ||
-        status == BtcPermissionStatus.notRequired;
+    return status == BtcPermissionStatus.granted || status == BtcPermissionStatus.notRequired;
+  }
+
+  Future<void> startDiscovery() async {
+    await checkAndRequestPermissions();
+    if (await bluetooth.isDiscovering()) {
+      await bluetooth.stopDiscovery();
+    }
+    await bluetooth.startDiscovery();
+  }
+
+  Future<void> stopDiscovery() async {
+    await checkAndRequestPermissions();
+    if (await bluetooth.isDiscovering()) {
+      await bluetooth.stopDiscovery();
+    }
   }
 
   Future<List<BtcDevice>> scanDevices() async {
@@ -141,7 +187,12 @@ class BluetoothDataSource {
     _cleanupActiveConnection();
     _activeConnection = connection;
 
-    _connectionStateController.add(true);
+    _connectionStateController.add(
+      ConnectionStatus(
+        isConnected: true,
+        deviceAddress: connection.address,
+      ),
+    );
 
     _inputSubscription = connection.input.lines().listen(
       (line) {
@@ -159,8 +210,7 @@ class BluetoothDataSource {
 
     _connectionStateSubscription = connection.stateStream.listen((state) {
       if (state == BtcConnectionState.disconnected) {
-        _connectionStateController.add(false);
-        _cleanupActiveConnection();
+        disconnect();
       }
     });
   }
@@ -174,7 +224,12 @@ class BluetoothDataSource {
   }
 
   Future<void> disconnect() async {
-    _connectionStateController.add(false);
+    _connectionStateController.add(
+      const ConnectionStatus(
+        isConnected: false,
+        deviceAddress: null,
+      ),
+    );
     if (_activeConnection != null) {
       try {
         await _activeConnection!.finish();

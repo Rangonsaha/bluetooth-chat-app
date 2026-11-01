@@ -58,10 +58,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(bluetoothProvider);
+    final deviceMessages = state.getMessagesFor(widget.deviceAddress);
 
-    // Auto scroll when new message arrives
-    ref.listen(bluetoothProvider.select((s) => s.messages.length), (previous, next) {
-      if (next > (previous ?? 0)) {
+    // Auto scroll when new message arrives for this device
+    ref.listen(bluetoothProvider, (previous, next) {
+      final prevLen = previous?.getMessagesFor(widget.deviceAddress).length ?? 0;
+      final nextLen = next.getMessagesFor(widget.deviceAddress).length;
+      if (nextLen > prevLen) {
         _scrollToBottom();
       }
     });
@@ -85,11 +88,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               widget.deviceName.isNotEmpty ? widget.deviceName : 'Unknown Device',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
-            if (widget.deviceAddress != null)
-              Text(
-                widget.deviceAddress!,
-                style: const TextStyle(fontSize: 12, color: Colors.white70),
-              ),
+            Row(
+              children: [
+                const Icon(Icons.lock, size: 12, color: Colors.greenAccent),
+                const SizedBox(width: 4),
+                Text(
+                  widget.deviceAddress != null
+                      ? '${widget.deviceAddress} • End-to-End Encrypted'
+                      : 'End-to-End Encrypted',
+                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                ),
+              ],
+            ),
           ],
         ),
         backgroundColor: Theme.of(context).colorScheme.primary,
@@ -110,6 +120,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            // Security Info Banner
+            Container(
+              color: Colors.green.shade50,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: const Row(
+                children: [
+                  Icon(Icons.security, size: 16, color: Colors.green),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Messages in this chat are End-to-End Encrypted (AES-256)',
+                      style: TextStyle(fontSize: 11, color: Colors.green),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
             if (state.error != null)
               Container(
                 color: Colors.red.shade100,
@@ -132,23 +160,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   ],
                 ),
               ),
+
             Expanded(
-              child: state.messages.isEmpty
+              child: deviceMessages.isEmpty
                   ? Center(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
-                            Icons.chat_bubble_outline,
+                            Icons.lock_outline,
                             size: 64,
-                            color: Colors.grey.shade400,
+                            color: Colors.green.shade300,
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Connected! Start typing to chat.',
+                            'Connected to ${widget.deviceName}!',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'All messages are end-to-end encrypted.',
                             style: TextStyle(
                               color: Colors.grey.shade600,
-                              fontSize: 16,
+                              fontSize: 13,
                             ),
                           ),
                         ],
@@ -160,9 +197,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         horizontal: 12,
                         vertical: 16,
                       ),
-                      itemCount: state.messages.length,
+                      itemCount: deviceMessages.length,
                       itemBuilder: (context, index) {
-                        final message = state.messages[index];
+                        final message = deviceMessages[index];
                         return Align(
                           alignment: message.isMe ? Alignment.centerRight : Alignment.centerLeft,
                           child: Container(
@@ -194,12 +231,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                   ),
                                 ),
                                 const SizedBox(height: 4),
-                                Text(
-                                  _formatTimestamp(message.timestamp),
-                                  style: TextStyle(
-                                    color: message.isMe ? Colors.white70 : Colors.grey.shade600,
-                                    fontSize: 10,
-                                  ),
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.lock,
+                                      size: 10,
+                                      color: message.isMe ? Colors.white70 : Colors.green.shade700,
+                                    ),
+                                    const SizedBox(width: 3),
+                                    Text(
+                                      _formatTimestamp(message.timestamp),
+                                      style: TextStyle(
+                                        color: message.isMe ? Colors.white70 : Colors.grey.shade600,
+                                        fontSize: 10,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -208,14 +256,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       },
                     ),
             ),
+
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: Theme.of(context).scaffoldBackgroundColor,
-                boxShadow: [
+                boxShadow: const [
                   BoxShadow(
                     color: Colors.black12,
-                    offset: const Offset(0, -2),
+                    offset: Offset(0, -2),
                     blurRadius: 4,
                   ),
                 ],
@@ -227,7 +276,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       controller: _messageController,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: 'Type a message...',
+                        hintText: 'Type an encrypted message...',
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 12,

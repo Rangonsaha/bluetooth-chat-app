@@ -24,7 +24,35 @@ class BluetoothRepositoryImpl implements BluetoothRepository {
   }
 
   @override
+  Future<String?> getAdapterName() {
+    return dataSource.getAdapterName();
+  }
+
+  @override
+  Future<String?> getAdapterAddress() {
+    return dataSource.getAdapterAddress();
+  }
+
+  @override
+  Future<bool> setDiscoverable({int durationSeconds = 120}) {
+    return dataSource.setDiscoverable(durationSeconds: durationSeconds);
+  }
+
+  @override
   Stream<BtcAdapterState> get adapterState => dataSource.adapterState;
+
+  @override
+  Stream<BtcDevice> get discoveryResults => dataSource.discoveryResults;
+
+  @override
+  Future<void> startDiscovery() {
+    return dataSource.startDiscovery();
+  }
+
+  @override
+  Future<void> stopDiscovery() {
+    return dataSource.stopDiscovery();
+  }
 
   @override
   Future<bool> isLocationServiceRequired() {
@@ -81,7 +109,7 @@ class BluetoothRepositoryImpl implements BluetoothRepository {
   Stream<String> get messages => dataSource.messages;
 
   @override
-  Stream<bool> get connectionStateStream => dataSource.connectionState;
+  Stream<ConnectionStatus> get connectionStateStream => dataSource.connectionState;
 
   @override
   Future<void> sendMessage(String message) {
