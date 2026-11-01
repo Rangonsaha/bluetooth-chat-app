@@ -110,6 +110,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   StreamSubscription<BtcAdapterState>? _adapterSubscription;
   StreamSubscription<BtcDevice>? _discoverySubscription;
   Timer? _scanTimer;
+  Timer? _autoSyncTimer;
   bool _initialStateChecked = false;
 
   @override
@@ -123,6 +124,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
 
     ref.onDispose(() {
       _scanTimer?.cancel();
+      _autoSyncTimer?.cancel();
       _discoverySubscription?.cancel();
       _messageSubscription?.cancel();
       _connectionSubscription?.cancel();
@@ -151,6 +153,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         text: decryptedText,
         isMe: false,
         timestamp: DateTime.now(),
+        isPending: false,
       );
 
       final senderName = (peerDevice?.name.isNotEmpty == true)
@@ -160,6 +163,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       NotificationService.instance.showMessageNotification(
         senderName: senderName,
         message: decryptedText,
+        deviceAddress: peerAddress,
       );
 
       if (peerAddress != null) {
@@ -181,6 +185,11 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         isConnected: status.isConnected,
         connectedDevice: status.isConnected ? (matchedDevice ?? state.connectedDevice) : null,
       );
+
+      // Auto-flush pending messages when connected
+      if (status.isConnected && status.deviceAddress != null) {
+        _flushPendingMessages(status.deviceAddress!);
+      }
     });
 
     _discoverySubscription = repository.discoveryResults.listen((btcDevice) {
@@ -398,6 +407,8 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         isConnected: true,
         connectedDevice: device,
       );
+      // Auto-flush any queued messages for this device
+      _flushPendingMessages(device.address);
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -421,38 +432,119 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     );
   }
 
-  Future<void> sendMessage(String text) async {
+  /// Sends a message immediately if connected, or queues it to send automatically when Bluetooth connects
+  Future<void> sendMessage(String text, {String? targetAddress}) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final peerAddress = state.connectedDevice?.address;
+    final peerAddress = targetAddress ?? state.connectedDevice?.address;
     if (peerAddress == null) {
-      state = state.copyWith(error: 'No device connected');
+      state = state.copyWith(error: 'No target device specified');
       return;
     }
 
-    final key = EncryptionService.deriveKey(state.chatPassphrase);
-    final encryptedText = EncryptionService.encrypt(trimmed, key);
+    final isCurrentlyConnectedToTarget =
+        state.isConnected && state.connectedDevice?.address == peerAddress;
 
-    try {
-      await repository.sendMessage(encryptedText);
+    final myMessage = ChatMessage(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      text: trimmed,
+      isMe: true,
+      timestamp: DateTime.now(),
+      isPending: !isCurrentlyConnectedToTarget,
+    );
 
-      final myMessage = ChatMessage(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        text: trimmed,
-        isMe: true,
-        timestamp: DateTime.now(),
-      );
+    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
+    final currentMessages = currentHistories[peerAddress] ?? [];
+    currentHistories[peerAddress] = [...currentMessages, myMessage];
 
+    state = state.copyWith(chatHistories: currentHistories);
+
+    if (isCurrentlyConnectedToTarget) {
+      final key = EncryptionService.deriveKey(state.chatPassphrase);
+      final encryptedText = EncryptionService.encrypt(trimmed, key);
+
+      try {
+        await repository.sendMessage(encryptedText);
+      } catch (e) {
+        _markMessagePending(peerAddress, myMessage.id, true);
+        _startAutoSync(peerAddress);
+      }
+    } else {
+      // Start auto sync to connect and transmit as soon as target turns on Bluetooth
+      _startAutoSync(peerAddress);
+    }
+  }
+
+  void _markMessagePending(String peerAddress, String messageId, bool isPending) {
+    final history = state.chatHistories[peerAddress];
+    if (history == null) return;
+    final updated = history.map((m) {
+      if (m.id == messageId) {
+        return m.copyWith(isPending: isPending);
+      }
+      return m;
+    }).toList();
+
+    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
+    currentHistories[peerAddress] = updated;
+    state = state.copyWith(chatHistories: currentHistories);
+  }
+
+  void _startAutoSync(String targetAddress) {
+    if (_autoSyncTimer != null && _autoSyncTimer!.isActive) return;
+
+    _autoSyncTimer = Timer.periodic(const Duration(seconds: 4), (timer) async {
+      final pending = (state.chatHistories[targetAddress] ?? [])
+          .where((m) => m.isPending)
+          .toList();
+
+      if (pending.isEmpty) {
+        timer.cancel();
+        _autoSyncTimer = null;
+        return;
+      }
+
+      if (state.isConnected && state.connectedDevice?.address == targetAddress) {
+        await _flushPendingMessages(targetAddress);
+        timer.cancel();
+        _autoSyncTimer = null;
+        return;
+      }
+
+      if (!state.isConnecting && state.isBluetoothEnabled && !state.isConnected) {
+        final targetDevice = _findDeviceByAddress(targetAddress);
+        await connect(targetDevice);
+      }
+    });
+  }
+
+  Future<void> _flushPendingMessages(String peerAddress) async {
+    final history = state.chatHistories[peerAddress];
+    if (history == null || history.isEmpty) return;
+
+    final updatedList = List<ChatMessage>.from(history);
+    bool changed = false;
+
+    for (int i = 0; i < updatedList.length; i++) {
+      final msg = updatedList[i];
+      if (msg.isPending && msg.isMe) {
+        try {
+          final key = EncryptionService.deriveKey(state.chatPassphrase);
+          final encrypted = EncryptionService.encrypt(msg.text, key);
+          await repository.sendMessage(encrypted);
+          updatedList[i] = msg.copyWith(isPending: false);
+          changed = true;
+        } catch (_) {
+          break; // Stop flushing if transmission failed
+        }
+      }
+    }
+
+    if (changed) {
       final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
-      final currentMessages = currentHistories[peerAddress] ?? [];
-      currentHistories[peerAddress] = [...currentMessages, myMessage];
-
+      currentHistories[peerAddress] = updatedList;
       state = state.copyWith(chatHistories: currentHistories);
-    } catch (e) {
-      state = state.copyWith(
-        error: 'Failed to send message: $e',
-      );
     }
   }
 

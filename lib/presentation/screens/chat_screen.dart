@@ -1,3 +1,4 @@
+import 'package:bluetooth_chat_app/domain/entities/bluetooth_device.dart';
 import 'package:bluetooth_chat_app/presentation/providers/bluetooth_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,7 +43,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _sendMessage() {
     final text = _messageController.text;
     if (text.trim().isNotEmpty) {
-      ref.read(bluetoothProvider.notifier).sendMessage(text);
+      ref.read(bluetoothProvider.notifier).sendMessage(
+            text,
+            targetAddress: widget.deviceAddress,
+          );
       _messageController.clear();
       _scrollToBottom();
     }
@@ -59,6 +63,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     final state = ref.watch(bluetoothProvider);
     final deviceMessages = state.getMessagesFor(widget.deviceAddress);
+    final isDeviceConnected =
+        state.isConnected && state.connectedDevice?.address == widget.deviceAddress;
+    final isConnectingToThis =
+        state.isConnecting && state.connectingDeviceAddress == widget.deviceAddress;
 
     // Auto scroll when new message arrives for this device
     ref.listen(bluetoothProvider, (previous, next) {
@@ -69,13 +77,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     });
 
-    // Handle unexpected disconnects
+    // Notify user on disconnect without kicking them out of chat
     ref.listen(bluetoothProvider.select((s) => s.isConnected), (previous, isConnected) {
       if (previous == true && !isConnected && context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Disconnected from device')),
+          const SnackBar(
+            content: Text('Device disconnected. Outbox active: messages will auto-send on reconnect.'),
+            duration: Duration(seconds: 2),
+          ),
         );
-        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     });
 
@@ -90,13 +100,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
             Row(
               children: [
-                const Icon(Icons.lock, size: 12, color: Colors.greenAccent),
-                const SizedBox(width: 4),
-                Text(
-                  widget.deviceAddress != null
-                      ? '${widget.deviceAddress} • End-to-End Encrypted'
-                      : 'End-to-End Encrypted',
-                  style: const TextStyle(fontSize: 11, color: Colors.white70),
+                Icon(
+                  Icons.circle,
+                  size: 9,
+                  color: isDeviceConnected
+                      ? Colors.greenAccent
+                      : (isConnectingToThis ? Colors.amberAccent : Colors.orangeAccent),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    isDeviceConnected
+                        ? 'Connected • Encrypted'
+                        : (isConnectingToThis
+                            ? 'Connecting...'
+                            : 'Waiting for Bluetooth...'),
+                    style: const TextStyle(fontSize: 11, color: Colors.white70),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -105,38 +126,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Colors.white,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.bluetooth_disabled),
-            tooltip: 'Disconnect',
-            onPressed: () async {
-              await ref.read(bluetoothProvider.notifier).disconnect();
-              if (context.mounted) {
-                Navigator.of(context).pop();
-              }
-            },
-          ),
+          if (isDeviceConnected)
+            IconButton(
+              icon: const Icon(Icons.bluetooth_disabled),
+              tooltip: 'Disconnect',
+              onPressed: () async {
+                await ref.read(bluetoothProvider.notifier).disconnect();
+              },
+            )
+          else
+            IconButton(
+              icon: isConnectingToThis
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.bluetooth_searching),
+              tooltip: 'Connect Now',
+              onPressed: (widget.deviceAddress != null && !state.isConnecting)
+                  ? () {
+                      final entity = BluetoothDeviceEntity(
+                        name: widget.deviceName,
+                        address: widget.deviceAddress!,
+                        isPaired: true,
+                      );
+                      ref.read(bluetoothProvider.notifier).connect(entity);
+                    }
+                  : null,
+            ),
         ],
       ),
       body: SafeArea(
         child: Column(
           children: [
-            // Security Info Banner
-            Container(
-              color: Colors.green.shade50,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: const Row(
-                children: [
-                  Icon(Icons.security, size: 16, color: Colors.green),
-                  SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Messages in this chat are End-to-End Encrypted (AES-256)',
-                      style: TextStyle(fontSize: 11, color: Colors.green),
+            // Connection Status Banner
+            if (!isDeviceConnected)
+              Container(
+                color: Colors.amber.shade50,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                child: Row(
+                  children: [
+                    const Icon(Icons.outbox, size: 18, color: Colors.amber),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Device is currently offline. You can compose messages now — they will auto-send when Bluetooth turns on.',
+                        style: TextStyle(fontSize: 12, color: Colors.amber.shade900),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
+              )
+            else
+              Container(
+                color: Colors.green.shade50,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: const Row(
+                  children: [
+                    Icon(Icons.security, size: 16, color: Colors.green),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Messages in this chat are End-to-End Encrypted (AES-256)',
+                        style: TextStyle(fontSize: 11, color: Colors.green),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
 
             if (state.error != null)
               Container(
@@ -168,13 +229,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Icon(
-                            Icons.lock_outline,
+                            isDeviceConnected ? Icons.chat : Icons.outbox,
                             size: 64,
-                            color: Colors.green.shade300,
+                            color: isDeviceConnected
+                                ? Colors.blue.shade300
+                                : Colors.amber.shade300,
                           ),
                           const SizedBox(height: 12),
                           Text(
-                            'Connected to ${widget.deviceName}!',
+                            isDeviceConnected
+                                ? 'Connected to ${widget.deviceName}!'
+                                : 'Chat with ${widget.deviceName}',
                             style: const TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
@@ -182,7 +247,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'All messages are end-to-end encrypted.',
+                            isDeviceConnected
+                                ? 'All messages are end-to-end encrypted.'
+                                : 'Type messages in advance to deliver automatically.',
                             style: TextStyle(
                               color: Colors.grey.shade600,
                               fontSize: 13,
@@ -212,7 +279,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: message.isMe ? Theme.of(context).colorScheme.primary : Colors.grey.shade200,
+                              color: message.isMe
+                                  ? (message.isPending
+                                      ? Theme.of(context).colorScheme.primary.withAlpha(180)
+                                      : Theme.of(context).colorScheme.primary)
+                                  : Colors.grey.shade200,
                               borderRadius: BorderRadius.only(
                                 topLeft: const Radius.circular(16),
                                 topRight: const Radius.circular(16),
@@ -234,19 +305,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(
-                                      Icons.lock,
-                                      size: 10,
-                                      color: message.isMe ? Colors.white70 : Colors.green.shade700,
-                                    ),
-                                    const SizedBox(width: 3),
-                                    Text(
-                                      _formatTimestamp(message.timestamp),
-                                      style: TextStyle(
-                                        color: message.isMe ? Colors.white70 : Colors.grey.shade600,
-                                        fontSize: 10,
+                                    if (message.isPending) ...[
+                                      const Icon(
+                                        Icons.access_time_rounded,
+                                        size: 11,
+                                        color: Colors.white70,
                                       ),
-                                    ),
+                                      const SizedBox(width: 3),
+                                      const Text(
+                                        'Queued',
+                                        style: TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ] else ...[
+                                      Icon(
+                                        Icons.lock,
+                                        size: 10,
+                                        color: message.isMe ? Colors.white70 : Colors.green.shade700,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        _formatTimestamp(message.timestamp),
+                                        style: TextStyle(
+                                          color: message.isMe ? Colors.white70 : Colors.grey.shade600,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
                                   ],
                                 ),
                               ],
@@ -276,7 +363,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       controller: _messageController,
                       textCapitalization: TextCapitalization.sentences,
                       decoration: InputDecoration(
-                        hintText: 'Type an encrypted message...',
+                        hintText: isDeviceConnected
+                            ? 'Type an encrypted message...'
+                            : 'Compose advance message...',
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16,
                           vertical: 12,
@@ -295,8 +384,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   CircleAvatar(
                     backgroundColor: Theme.of(context).colorScheme.primary,
                     child: IconButton(
-                      icon: const Icon(Icons.send, color: Colors.white, size: 20),
+                      icon: Icon(
+                        isDeviceConnected ? Icons.send : Icons.outbox,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                       onPressed: _sendMessage,
+                      tooltip: isDeviceConnected ? 'Send Now' : 'Queue Message',
                     ),
                   ),
                 ],

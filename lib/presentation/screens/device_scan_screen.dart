@@ -11,21 +11,25 @@ class DeviceScanScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(bluetoothProvider);
 
-    // Auto navigate to chat if connected
+    // Auto navigate to chat if an incoming or outgoing connection is completed
     ref.listen(bluetoothProvider.select((s) => s.isConnected), (previous, isConnected) {
       if (isConnected && (previous == false || previous == null) && context.mounted) {
         final currentConnectedDevice = ref.read(bluetoothProvider).connectedDevice;
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => ChatScreen(
-              deviceName: currentConnectedDevice?.name.isNotEmpty == true
-                  ? currentConnectedDevice!.name
-                  : 'Connected Device',
-              deviceAddress: currentConnectedDevice?.address,
+        // Check if top route is already ChatScreen to prevent double-push
+        final isAlreadyOnChat = ModalRoute.of(context)?.isCurrent != true;
+        if (!isAlreadyOnChat) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ChatScreen(
+                deviceName: currentConnectedDevice?.name.isNotEmpty == true
+                    ? currentConnectedDevice!.name
+                    : 'Connected Device',
+                deviceAddress: currentConnectedDevice?.address,
+              ),
             ),
-          ),
-        );
+          );
+        }
       }
     });
 
@@ -160,10 +164,8 @@ class DeviceScanScreen extends ConsumerWidget {
               ),
             ),
 
-          // Banner 3: Location needed only for Android 11 & below
-          if (state.isBluetoothEnabled &&
-              state.isLocationRequired &&
-              !state.isLocationEnabled)
+          // Banner 3: Location Service Required
+          if (state.isBluetoothEnabled && state.isLocationRequired && !state.isLocationEnabled)
             Container(
               color: Colors.red.shade100,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -173,28 +175,34 @@ class DeviceScanScreen extends ConsumerWidget {
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
-                      'Location required for Android 11 & below.',
-                      style: TextStyle(fontSize: 12),
+                      'Location service must be ON for device scanning on Android.',
+                      style: TextStyle(fontSize: 12, color: Colors.black87),
                     ),
                   ),
-                  TextButton(
+                  ElevatedButton(
                     onPressed: () {
                       ref.read(bluetoothProvider.notifier).openLocationSettings();
                     },
-                    child: const Text('SETTINGS'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    ),
+                    child: const Text('ENABLE'),
                   ),
                 ],
               ),
             ),
 
-          // Banner 4: Error notice
+          // Error Display
           if (state.error != null)
             Container(
-              color: Colors.red.shade100,
-              width: double.infinity,
+              color: Colors.red.shade50,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               child: Row(
                 children: [
+                  const Icon(Icons.error_outline, color: Colors.red, size: 20),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       state.error!,
@@ -288,7 +296,8 @@ class DeviceScanScreen extends ConsumerWidget {
                         return DeviceTile(
                           device: device,
                           isConnecting: isThisTileConnecting,
-                          onTap: () => _connectToDevice(context, ref, device),
+                          onTap: () => _openChat(context, ref, device),
+                          onChat: () => _openChat(context, ref, device),
                         );
                       },
                       childCount: state.pairedDevices.length,
@@ -340,6 +349,29 @@ class DeviceScanScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  void _openChat(
+    BuildContext context,
+    WidgetRef ref,
+    BluetoothDeviceEntity device,
+  ) {
+    final nameToShow = device.name.isNotEmpty ? device.name : 'Unknown Device';
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ChatScreen(
+          deviceName: nameToShow,
+          deviceAddress: device.address,
+        ),
+      ),
+    );
+
+    // If not connected yet, start connection attempt in background
+    final state = ref.read(bluetoothProvider);
+    if (!state.isConnected && !state.isConnecting) {
+      ref.read(bluetoothProvider.notifier).connect(device);
+    }
   }
 
   Future<void> _connectToDevice(
@@ -398,6 +430,7 @@ class DeviceTile extends StatelessWidget {
   final bool isConnecting;
   final VoidCallback onTap;
   final VoidCallback? onPair;
+  final VoidCallback? onChat;
 
   const DeviceTile({
     super.key,
@@ -405,6 +438,7 @@ class DeviceTile extends StatelessWidget {
     required this.isConnecting,
     required this.onTap,
     this.onPair,
+    this.onChat,
   });
 
   @override
@@ -439,7 +473,18 @@ class DeviceTile extends StatelessWidget {
                     onPressed: onPair,
                     child: const Text('PAIR', style: TextStyle(fontSize: 12)),
                   ),
-                const Icon(Icons.chevron_right),
+                if (device.isPaired && onChat != null)
+                  IconButton(
+                    icon: Icon(
+                      Icons.chat_bubble_outline,
+                      color: Theme.of(context).colorScheme.primary,
+                      size: 20,
+                    ),
+                    tooltip: 'Open Chat / Outbox',
+                    onPressed: onChat,
+                  )
+                else
+                  const Icon(Icons.chevron_right),
               ],
             ),
       onTap: isConnecting ? null : onTap,

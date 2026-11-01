@@ -13,23 +13,16 @@ class ConnectionStatus {
 
 class BluetoothDataSource {
   final FlutterClassicBluetooth bluetooth;
-
   BtcConnection? _activeConnection;
   BtcServerSocket? _serverSocket;
   StreamSubscription? _inputSubscription;
   StreamSubscription? _connectionStateSubscription;
   StreamSubscription? _serverSubscription;
-
-  final StreamController<String> _messageController =
-      StreamController<String>.broadcast();
-  final StreamController<ConnectionStatus> _connectionStateController =
-      StreamController<ConnectionStatus>.broadcast();
-
+  final StreamController<String> _messageController = StreamController<String>.broadcast();
+  final StreamController<ConnectionStatus> _connectionStateController = StreamController<ConnectionStatus>.broadcast();
   BluetoothDataSource(this.bluetooth);
-
   Stream<String> get messages => _messageController.stream;
-  Stream<ConnectionStatus> get connectionState =>
-      _connectionStateController.stream;
+  Stream<ConnectionStatus> get connectionState => _connectionStateController.stream;
   Stream<BtcAdapterState> get adapterState => bluetooth.adapterState;
   Stream<BtcDevice> get discoveryResults => bluetooth.discoveryResults;
 
@@ -79,8 +72,7 @@ class BluetoothDataSource {
       BtcPermission.advertise,
     };
     var status = await bluetooth.checkPermissions(permissions: scopes);
-    if (status != BtcPermissionStatus.granted &&
-        status != BtcPermissionStatus.notRequired) {
+    if (status != BtcPermissionStatus.granted && status != BtcPermissionStatus.notRequired) {
       status = await bluetooth.requestPermissions(permissions: scopes);
     }
     return status == BtcPermissionStatus.granted || status == BtcPermissionStatus.notRequired;
