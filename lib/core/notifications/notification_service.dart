@@ -53,8 +53,7 @@ class NotificationService {
 
     // Create notification channels for Android 8.0+
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      final androidImplementation = _notificationsPlugin
-          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      final androidImplementation = _notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
       await androidImplementation?.createNotificationChannel(
         const AndroidNotificationChannel(
@@ -117,13 +116,11 @@ class NotificationService {
 
     try {
       if (defaultTargetPlatform == TargetPlatform.android) {
-        final androidImplementation = _notificationsPlugin
-            .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+        final androidImplementation = _notificationsPlugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
         final granted = await androidImplementation?.requestNotificationsPermission();
         return granted ?? false;
       } else if (defaultTargetPlatform == TargetPlatform.iOS) {
-        final iosImplementation = _notificationsPlugin
-            .resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
+        final iosImplementation = _notificationsPlugin.resolvePlatformSpecificImplementation<IOSFlutterLocalNotificationsPlugin>();
         final granted = await iosImplementation?.requestPermissions(
           alert: true,
           badge: true,
@@ -215,8 +212,7 @@ class NotificationService {
         iOS: darwinDetails,
       );
 
-      final notificationId =
-          DateTime.now().millisecondsSinceEpoch.remainder(100000);
+      final notificationId = DateTime.now().millisecondsSinceEpoch.remainder(100000);
 
       final payload = jsonEncode({
         'address': deviceAddress ?? '',
