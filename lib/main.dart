@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/app_colors.dart';
+import 'core/app_strings.dart';
 import 'core/notifications/notification_service.dart';
 import 'presentation/screens/chat_screen.dart';
 import 'presentation/screens/device_scan_screen.dart';
@@ -39,10 +41,10 @@ class BluetoothChatApp extends StatelessWidget {
     return MaterialApp(
       navigatorKey: NotificationService.navigatorKey,
       debugShowCheckedModeBanner: false,
-      title: 'Bluetooth Chat',
+      title: AppStrings.appTitle,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.blue,
+          seedColor: AppColors.seed,
         ),
         useMaterial3: true,
       ),

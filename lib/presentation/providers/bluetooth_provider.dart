@@ -83,9 +83,7 @@ class BluetoothState {
     return BluetoothState(
       isScanning: isScanning ?? this.isScanning,
       isConnecting: isConnecting ?? this.isConnecting,
-      connectingDeviceAddress: connectingDeviceAddress == _undefined
-          ? this.connectingDeviceAddress
-          : connectingDeviceAddress as String?,
+      connectingDeviceAddress: connectingDeviceAddress == _undefined ? this.connectingDeviceAddress : connectingDeviceAddress as String?,
       isConnected: isConnected ?? this.isConnected,
       permissionGranted: permissionGranted ?? this.permissionGranted,
       isBluetoothEnabled: isBluetoothEnabled ?? this.isBluetoothEnabled,
@@ -144,7 +142,6 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     _messageSubscription = repository.messages.listen((rawText) {
       final peerDevice = state.connectedDevice;
       final peerAddress = peerDevice?.address;
-
       final key = EncryptionService.deriveKey(state.chatPassphrase);
       final decryptedText = EncryptionService.decrypt(rawText, key);
 
@@ -156,9 +153,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         isPending: false,
       );
 
-      final senderName = (peerDevice?.name.isNotEmpty == true)
-          ? peerDevice!.name
-          : (peerAddress ?? 'Bluetooth Peer');
+      final senderName = (peerDevice?.name.isNotEmpty == true) ? peerDevice!.name : (peerAddress ?? 'Bluetooth Peer');
 
       NotificationService.instance.showMessageNotification(
         senderName: senderName,
@@ -495,9 +490,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     if (_autoSyncTimer != null && _autoSyncTimer!.isActive) return;
 
     _autoSyncTimer = Timer.periodic(const Duration(seconds: 4), (timer) async {
-      final pending = (state.chatHistories[targetAddress] ?? [])
-          .where((m) => m.isPending)
-          .toList();
+      final pending = (state.chatHistories[targetAddress] ?? []).where((m) => m.isPending).toList();
 
       if (pending.isEmpty) {
         timer.cancel();
