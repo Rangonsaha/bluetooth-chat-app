@@ -17,6 +17,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import org.json.JSONObject
 
 /**
  * Foreground service that keeps working while the Flutter app is closed:
@@ -189,10 +190,35 @@ class BluetoothMonitorService : Service() {
     /** Invoked on a socket thread for every line received while the app is closed. */
     private fun onBackgroundMessage(address: String, name: String, rawLine: String) {
         val key = ChatCrypto.deriveKey(passphrase(this))
-        val text = ChatCrypto.decrypt(rawLine, key) ?: getString(R.string.bg_message_undecryptable)
+        val decrypted = ChatCrypto.decrypt(rawLine, key) ?: getString(R.string.bg_message_undecryptable)
 
-        BackgroundMessageStore.add(this, address, name, text, System.currentTimeMillis())
-        showMessageNotification(address, name, text)
+        var frameType = "chat"
+        var displayText = decrypted
+        var senderDisplayName = name
+
+        try {
+            val trimmed = decrypted.trim()
+            if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+                val json = JSONObject(trimmed)
+                frameType = json.optString("type", "chat")
+                val senderInJson = json.optString("senderName", "")
+                if (senderInJson.isNotBlank()) {
+                    senderDisplayName = senderInJson
+                }
+                val payload = json.optJSONObject("payload")
+                if (payload != null) {
+                    displayText = payload.optString("text", decrypted)
+                }
+            }
+        } catch (_: Exception) {
+            // Unencrypted or raw legacy text fallback
+        }
+
+        // Only display notification and save if it's an actual chat message
+        if (frameType == "chat") {
+            BackgroundMessageStore.add(this, address, senderDisplayName, displayText, System.currentTimeMillis())
+            showMessageNotification(address, senderDisplayName, displayText)
+        }
     }
 
     private fun bluetoothAdapter(): BluetoothAdapter? =

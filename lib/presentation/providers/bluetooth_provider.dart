@@ -2,11 +2,14 @@ import 'dart:async';
 import 'package:bluetooth_chat_app/core/background/bluetooth_monitor_service.dart';
 import 'package:bluetooth_chat_app/core/encryption/encryption_service.dart';
 import 'package:bluetooth_chat_app/core/notifications/notification_service.dart';
+import 'package:bluetooth_chat_app/core/protocol/bluetooth_protocol.dart';
 import 'package:bluetooth_chat_app/data/datasources/bluetooth_datasource.dart';
+import 'package:bluetooth_chat_app/data/datasources/chat_database.dart';
 import 'package:bluetooth_chat_app/data/models/bluetooth_device_model.dart';
 import 'package:bluetooth_chat_app/data/repositories/bluetooth_repository_impl.dart';
 import 'package:bluetooth_chat_app/domain/entities/bluetooth_device.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
+import 'package:bluetooth_chat_app/domain/entities/conversation.dart';
 import 'package:bluetooth_chat_app/domain/repositories/bluetooth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_classic_bluetooth/flutter_classic_bluetooth.dart';
@@ -36,7 +39,10 @@ class BluetoothState {
   final BluetoothDeviceEntity? connectedDevice;
   final List<BluetoothDeviceEntity> devices;
   final List<BluetoothDeviceEntity> pairedDevices;
+  final List<ConversationEntity> conversations;
   final Map<String, List<ChatMessage>> chatHistories;
+  final Map<String, bool> peerTypingStatus;
+  final String? activeChatAddress;
   final String? error;
 
   const BluetoothState({
@@ -54,13 +60,21 @@ class BluetoothState {
     this.connectedDevice,
     this.devices = const [],
     this.pairedDevices = const [],
+    this.conversations = const [],
     this.chatHistories = const {},
+    this.peerTypingStatus = const {},
+    this.activeChatAddress,
     this.error,
   });
 
   List<ChatMessage> getMessagesFor(String? address) {
     if (address == null) return const [];
     return chatHistories[address] ?? const [];
+  }
+
+  bool isPeerTyping(String? address) {
+    if (address == null) return false;
+    return peerTypingStatus[address] ?? false;
   }
 
   BluetoothState copyWith({
@@ -78,7 +92,10 @@ class BluetoothState {
     BluetoothDeviceEntity? connectedDevice,
     List<BluetoothDeviceEntity>? devices,
     List<BluetoothDeviceEntity>? pairedDevices,
+    List<ConversationEntity>? conversations,
     Map<String, List<ChatMessage>>? chatHistories,
+    Map<String, bool>? peerTypingStatus,
+    Object? activeChatAddress = _undefined,
     String? error,
   }) {
     return BluetoothState(
@@ -96,7 +113,10 @@ class BluetoothState {
       connectedDevice: connectedDevice ?? this.connectedDevice,
       devices: devices ?? this.devices,
       pairedDevices: pairedDevices ?? this.pairedDevices,
+      conversations: conversations ?? this.conversations,
       chatHistories: chatHistories ?? this.chatHistories,
+      peerTypingStatus: peerTypingStatus ?? this.peerTypingStatus,
+      activeChatAddress: activeChatAddress == _undefined ? this.activeChatAddress : activeChatAddress as String?,
       error: error,
     );
   }
@@ -110,6 +130,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   StreamSubscription<BtcDevice>? _discoverySubscription;
   Timer? _scanTimer;
   Timer? _autoSyncTimer;
+  final Map<String, Timer> _typingTimers = {};
   bool _initialStateChecked = false;
 
   @override
@@ -124,6 +145,9 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     ref.onDispose(() {
       _scanTimer?.cancel();
       _autoSyncTimer?.cancel();
+      for (final timer in _typingTimers.values) {
+        timer.cancel();
+      }
       _discoverySubscription?.cancel();
       _messageSubscription?.cancel();
       _connectionSubscription?.cancel();
@@ -140,60 +164,97 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     BluetoothMonitorService.instance.setPassphrase(state.chatPassphrase);
   }
 
-  /// Merges messages received by the background service while the app was closed.
+  Future<void> setActiveChatAddress(String? address) async {
+    state = state.copyWith(activeChatAddress: address);
+    if (address != null) {
+      await ChatDatabase.instance.clearUnreadCount(address);
+      await loadMessagesForDevice(address);
+      await loadConversations();
+      _sendReadAck(address);
+    }
+  }
+
+  Future<void> loadConversations() async {
+    final list = await ChatDatabase.instance.getConversations();
+    final updatedList = list.map((c) {
+      final isConn = state.isConnected && state.connectedDevice?.address == c.address;
+      return c.copyWith(isConnected: isConn);
+    }).toList();
+    state = state.copyWith(conversations: updatedList);
+  }
+
+  Future<void> loadMessagesForDevice(String address) async {
+    final messages = await ChatDatabase.instance.getMessages(address);
+    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
+    currentHistories[address] = messages;
+    state = state.copyWith(chatHistories: currentHistories);
+  }
+
+  /// Merges background messages received while app was closed.
   Future<void> _loadBackgroundMessages() async {
     final received = await BluetoothMonitorService.instance.consumeBackgroundMessages();
     if (received.isEmpty) return;
 
-    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
     for (final message in received) {
-      final history = currentHistories[message.address] ?? [];
-      currentHistories[message.address] = [
-        ...history,
-        ChatMessage(
-          id: '${message.timestamp.millisecondsSinceEpoch}_${history.length}',
-          text: message.text,
-          isMe: false,
-          timestamp: message.timestamp,
-        ),
-      ];
+      final chatMsg = ChatMessage(
+        id: '${message.timestamp.millisecondsSinceEpoch}_bg',
+        conversationAddress: message.address,
+        text: message.text,
+        isMe: false,
+        timestamp: message.timestamp,
+        status: MessageDeliveryStatus.delivered,
+      );
+      await ChatDatabase.instance.saveMessage(chatMsg, senderName: message.senderName);
+      await loadMessagesForDevice(message.address);
     }
-    state = state.copyWith(chatHistories: currentHistories);
+    await loadConversations();
   }
 
   void _listenToStreams() {
-    _messageSubscription = repository.messages.listen((rawText) {
-      final peerDevice = state.connectedDevice;
-      final peerAddress = peerDevice?.address;
+    _messageSubscription = repository.messages.listen((rawText) async {
       final key = EncryptionService.deriveKey(state.chatPassphrase);
-      final decryptedText = EncryptionService.decrypt(rawText, key);
+      final frame = BluetoothFrame.parse(rawText, key);
+      if (frame == null) return;
 
-      final incomingMessage = ChatMessage(
-        id: DateTime.now().millisecondsSinceEpoch.toString(),
-        text: decryptedText,
-        isMe: false,
-        timestamp: DateTime.now(),
-        isPending: false,
-      );
+      final peerDevice = state.connectedDevice;
+      final String rawAddress = (peerDevice?.address.isNotEmpty == true)
+          ? peerDevice!.address
+          : (frame.senderAddress.isNotEmpty && frame.senderAddress != '02:00:00:00:00:00'
+              ? frame.senderAddress
+              : 'UNKNOWN');
 
-      final senderName = (peerDevice?.name.isNotEmpty == true) ? peerDevice!.name : (peerAddress ?? 'Bluetooth Peer');
+      final String peerAddress = rawAddress.trim().toUpperCase();
+      if (peerAddress == 'UNKNOWN' || peerAddress == '02:00:00:00:00:00') return;
 
-      NotificationService.instance.showMessageNotification(
-        senderName: senderName,
-        message: decryptedText,
-        deviceAddress: peerAddress,
-      );
+      final senderName = frame.senderName.isNotEmpty
+          ? frame.senderName
+          : (peerDevice?.name.isNotEmpty == true ? peerDevice!.name : peerAddress);
 
-      if (peerAddress != null) {
-        final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
-        final currentMessages = currentHistories[peerAddress] ?? [];
-        currentHistories[peerAddress] = [...currentMessages, incomingMessage];
-
-        state = state.copyWith(chatHistories: currentHistories);
+      switch (frame.type) {
+        case FrameType.chat:
+          await _handleIncomingChatMessage(frame, peerAddress, senderName);
+          break;
+        case FrameType.ack:
+          await _handleIncomingAck(frame, peerAddress);
+          break;
+        case FrameType.readAck:
+          await _handleIncomingReadAck(frame, peerAddress);
+          break;
+        case FrameType.typing:
+          _handleIncomingTyping(frame, peerAddress);
+          break;
+        case FrameType.reaction:
+          await _handleIncomingReaction(frame, peerAddress);
+          break;
+        case FrameType.delete:
+          await _handleIncomingDelete(frame, peerAddress);
+          break;
+        case FrameType.unknown:
+          break;
       }
     });
 
-    _connectionSubscription = repository.connectionStateStream.listen((status) {
+    _connectionSubscription = repository.connectionStateStream.listen((status) async {
       BluetoothDeviceEntity? matchedDevice;
       if (status.isConnected && status.deviceAddress != null) {
         matchedDevice = _findDeviceByAddress(status.deviceAddress!);
@@ -204,9 +265,11 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         connectedDevice: status.isConnected ? (matchedDevice ?? state.connectedDevice) : null,
       );
 
+      await loadConversations();
+
       // Auto-flush pending messages when connected
       if (status.isConnected && status.deviceAddress != null) {
-        _flushPendingMessages(status.deviceAddress!);
+        await _flushPendingMessages(status.deviceAddress!);
       }
     });
 
@@ -245,8 +308,211 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     });
   }
 
-  /// Shows the "Bluetooth ON" notification unless the native background
-  /// monitor already posts it (avoids duplicate alerts on Android).
+  Future<void> _handleIncomingChatMessage(
+    BluetoothFrame frame,
+    String peerAddress,
+    String senderName,
+  ) async {
+    final payload = frame.payload;
+    final msgId = (payload['id'] as String?) ?? frame.timestamp.toString();
+    final text = (payload['text'] as String?) ?? '';
+    final replyMap = payload['replyTo'] as Map<String, dynamic>?;
+
+    final isChatActive = state.activeChatAddress == peerAddress;
+
+    final incomingMessage = ChatMessage(
+      id: msgId,
+      conversationAddress: peerAddress,
+      text: text,
+      isMe: false,
+      timestamp: DateTime.fromMillisecondsSinceEpoch(frame.timestamp),
+      status: isChatActive ? MessageDeliveryStatus.read : MessageDeliveryStatus.delivered,
+      replyToId: replyMap?['id'] as String?,
+      replyToText: replyMap?['text'] as String?,
+      replyToSender: replyMap?['senderName'] as String?,
+    );
+
+    await ChatDatabase.instance.saveMessage(incomingMessage, senderName: senderName);
+    if (isChatActive) {
+      await ChatDatabase.instance.clearUnreadCount(peerAddress);
+    } else {
+      NotificationService.instance.showMessageNotification(
+        senderName: senderName,
+        message: text,
+        deviceAddress: peerAddress,
+      );
+    }
+
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+
+    // Send ACK back
+    _sendAck(peerAddress, msgId, isChatActive ? MessageDeliveryStatus.read : MessageDeliveryStatus.delivered);
+  }
+
+  Future<void> _handleIncomingAck(BluetoothFrame frame, String peerAddress) async {
+    final targetId = frame.payload['targetId'] as String?;
+    if (targetId == null) return;
+
+    final statusStr = (frame.payload['status'] as String?) ?? 'delivered';
+    final status = MessageDeliveryStatus.values.firstWhere(
+      (e) => e.name == statusStr,
+      orElse: () => MessageDeliveryStatus.delivered,
+    );
+
+    await ChatDatabase.instance.updateMessageStatus(targetId, status);
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+  }
+
+  Future<void> _handleIncomingReadAck(BluetoothFrame frame, String peerAddress) async {
+    final targetId = frame.payload['targetId'] as String?;
+    if (targetId != null) {
+      await ChatDatabase.instance.updateMessageStatus(targetId, MessageDeliveryStatus.read);
+    } else {
+      // Mark all outgoing messages for this conversation as read
+      final messages = await ChatDatabase.instance.getMessages(peerAddress);
+      for (final m in messages) {
+        if (m.isMe && m.status != MessageDeliveryStatus.read) {
+          await ChatDatabase.instance.updateMessageStatus(m.id, MessageDeliveryStatus.read);
+        }
+      }
+    }
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+  }
+
+  void _handleIncomingTyping(BluetoothFrame frame, String peerAddress) {
+    final isTyping = (frame.payload['isTyping'] as bool?) ?? false;
+
+    final currentTyping = Map<String, bool>.from(state.peerTypingStatus);
+    currentTyping[peerAddress] = isTyping;
+    state = state.copyWith(peerTypingStatus: currentTyping);
+
+    _typingTimers[peerAddress]?.cancel();
+    if (isTyping) {
+      _typingTimers[peerAddress] = Timer(const Duration(seconds: 4), () {
+        final resetTyping = Map<String, bool>.from(state.peerTypingStatus);
+        resetTyping[peerAddress] = false;
+        state = state.copyWith(peerTypingStatus: resetTyping);
+      });
+    }
+  }
+
+  Future<void> _handleIncomingReaction(BluetoothFrame frame, String peerAddress) async {
+    final targetId = frame.payload['targetId'] as String?;
+    final emoji = frame.payload['emoji'] as String?;
+    if (targetId == null) return;
+
+    await ChatDatabase.instance.updateMessageReaction(targetId, emoji);
+    await loadMessagesForDevice(peerAddress);
+  }
+
+  Future<void> _handleIncomingDelete(BluetoothFrame frame, String peerAddress) async {
+    final targetId = frame.payload['targetId'] as String?;
+    if (targetId == null) return;
+
+    await ChatDatabase.instance.markMessageDeleted(targetId);
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+  }
+
+  void _sendAck(String peerAddress, String targetId, MessageDeliveryStatus status) {
+    _sendFrame(
+      BluetoothFrame(
+        type: FrameType.ack,
+        senderAddress: state.localAdapterAddress ?? '',
+        senderName: state.localAdapterName ?? 'Me',
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        payload: {
+          'targetId': targetId,
+          'status': status.name,
+        },
+      ),
+    );
+  }
+
+  void _sendReadAck(String peerAddress) {
+    _sendFrame(
+      BluetoothFrame(
+        type: FrameType.readAck,
+        senderAddress: state.localAdapterAddress ?? '',
+        senderName: state.localAdapterName ?? 'Me',
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        payload: {},
+      ),
+    );
+  }
+
+  void sendTypingStatus(bool isTyping, {String? targetAddress}) {
+    final peerAddress = targetAddress ?? state.connectedDevice?.address;
+    if (peerAddress == null || !state.isConnected) return;
+
+    _sendFrame(
+      BluetoothFrame(
+        type: FrameType.typing,
+        senderAddress: state.localAdapterAddress ?? '',
+        senderName: state.localAdapterName ?? 'Me',
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        payload: {'isTyping': isTyping},
+      ),
+    );
+  }
+
+  Future<void> sendReaction(String targetId, String? emoji, {String? targetAddress}) async {
+    final peerAddress = targetAddress ?? state.connectedDevice?.address;
+    await ChatDatabase.instance.updateMessageReaction(targetId, emoji);
+    if (peerAddress != null) {
+      await loadMessagesForDevice(peerAddress);
+    }
+
+    if (state.isConnected) {
+      _sendFrame(
+        BluetoothFrame(
+          type: FrameType.reaction,
+          senderAddress: state.localAdapterAddress ?? '',
+          senderName: state.localAdapterName ?? 'Me',
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          payload: {
+            'targetId': targetId,
+            'emoji': emoji,
+          },
+        ),
+      );
+    }
+  }
+
+  Future<void> deleteMessage(String targetId, bool deleteForEveryone, {String? targetAddress}) async {
+    final peerAddress = targetAddress ?? state.connectedDevice?.address;
+    if (deleteForEveryone) {
+      await ChatDatabase.instance.markMessageDeleted(targetId);
+      if (state.isConnected) {
+        _sendFrame(
+          BluetoothFrame(
+            type: FrameType.delete,
+            senderAddress: state.localAdapterAddress ?? '',
+            senderName: state.localAdapterName ?? 'Me',
+            timestamp: DateTime.now().millisecondsSinceEpoch,
+            payload: {'targetId': targetId},
+          ),
+        );
+      }
+    } else {
+      await ChatDatabase.instance.deleteMessageLocally(targetId);
+    }
+
+    if (peerAddress != null) {
+      await loadMessagesForDevice(peerAddress);
+    }
+    await loadConversations();
+  }
+
+  void _sendFrame(BluetoothFrame frame) {
+    final key = EncryptionService.deriveKey(state.chatPassphrase);
+    final encoded = BluetoothFrame.encode(frame, key);
+    repository.sendMessage(encoded).catchError((_) {});
+  }
+
   void _notifyBluetoothEnabled() {
     if (BluetoothMonitorService.instance.handlesBluetoothOnNotification) return;
     NotificationService.instance.showBluetoothEnabledNotification();
@@ -258,6 +524,11 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     }
     for (final device in state.pairedDevices) {
       if (device.address == address) return device;
+    }
+    for (final conv in state.conversations) {
+      if (conv.address == address) {
+        return BluetoothDeviceEntity(name: conv.name, address: address, isPaired: true);
+      }
     }
     return BluetoothDeviceEntity(
       name: 'Connected Device',
@@ -278,6 +549,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   }
 
   Future<void> _initialize() async {
+    await loadConversations();
     await _loadBackgroundMessages();
 
     final enabled = await repository.isBluetoothEnabled();
@@ -419,11 +691,11 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     state = state.copyWith(isScanning: false);
   }
 
-  Future<bool> connect(BluetoothDeviceEntity device) async {
+  Future<bool> connect(BluetoothDeviceEntity device, {bool isSilent = false}) async {
     state = state.copyWith(
       isConnecting: true,
       connectingDeviceAddress: device.address,
-      error: null,
+      error: isSilent ? null : state.error,
     );
 
     try {
@@ -434,8 +706,8 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         isConnected: true,
         connectedDevice: device,
       );
-      // Auto-flush any queued messages for this device
-      _flushPendingMessages(device.address);
+      await loadConversations();
+      await _flushPendingMessages(device.address);
       return true;
     } catch (e) {
       state = state.copyWith(
@@ -443,7 +715,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         connectingDeviceAddress: null,
         isConnected: false,
         connectedDevice: null,
-        error: e.toString().replaceAll('Exception: ', ''),
+        error: isSilent ? null : e.toString().replaceAll('Exception: ', ''),
       );
       return false;
     }
@@ -457,72 +729,93 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       isConnected: false,
       connectedDevice: null,
     );
+    await loadConversations();
   }
 
-  /// Sends a message immediately if connected, or queues it to send automatically when Bluetooth connects
-  Future<void> sendMessage(String text, {String? targetAddress}) async {
+  Future<void> sendMessage(
+    String text, {
+    String? targetAddress,
+    String? replyToId,
+    String? replyToText,
+    String? replyToSender,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
 
-    final peerAddress = targetAddress ?? state.connectedDevice?.address;
-    if (peerAddress == null) {
+    final rawPeerAddress = targetAddress ?? state.connectedDevice?.address;
+    if (rawPeerAddress == null || rawPeerAddress.isEmpty) {
       state = state.copyWith(error: 'No target device specified');
       return;
     }
 
-    final isCurrentlyConnectedToTarget =
-        state.isConnected && state.connectedDevice?.address == peerAddress;
+    final peerAddress = rawPeerAddress.trim().toUpperCase();
+    if (peerAddress == '02:00:00:00:00:00') {
+      state = state.copyWith(error: 'Invalid device address');
+      return;
+    }
 
+    final isCurrentlyConnectedToTarget =
+        state.isConnected && state.connectedDevice?.address.toUpperCase() == peerAddress;
+
+    final msgId = DateTime.now().millisecondsSinceEpoch.toString();
     final myMessage = ChatMessage(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: msgId,
+      conversationAddress: peerAddress,
       text: trimmed,
       isMe: true,
       timestamp: DateTime.now(),
-      isPending: !isCurrentlyConnectedToTarget,
+      status: isCurrentlyConnectedToTarget ? MessageDeliveryStatus.sent : MessageDeliveryStatus.pending,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      replyToSender: replyToSender,
     );
 
-    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
-    final currentMessages = currentHistories[peerAddress] ?? [];
-    currentHistories[peerAddress] = [...currentMessages, myMessage];
-
-    state = state.copyWith(chatHistories: currentHistories);
+    final targetDevice = _findDeviceByAddress(peerAddress);
+    await ChatDatabase.instance.saveMessage(myMessage, senderName: targetDevice.name);
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
 
     if (isCurrentlyConnectedToTarget) {
+      final frame = BluetoothFrame(
+        type: FrameType.chat,
+        senderAddress: state.localAdapterAddress ?? '',
+        senderName: state.localAdapterName ?? 'Me',
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        payload: {
+          'id': msgId,
+          'text': trimmed,
+          if (replyToId != null)
+            'replyTo': {
+              'id': replyToId,
+              'text': replyToText,
+              'senderName': replyToSender,
+            },
+        },
+      );
+
       final key = EncryptionService.deriveKey(state.chatPassphrase);
-      final encryptedText = EncryptionService.encrypt(trimmed, key);
+      final encoded = BluetoothFrame.encode(frame, key);
 
       try {
-        await repository.sendMessage(encryptedText);
+        await repository.sendMessage(encoded);
       } catch (e) {
-        _markMessagePending(peerAddress, myMessage.id, true);
+        await ChatDatabase.instance.updateMessageStatus(msgId, MessageDeliveryStatus.pending);
+        await loadMessagesForDevice(peerAddress);
         _startAutoSync(peerAddress);
       }
     } else {
-      // Start auto sync to connect and transmit as soon as target turns on Bluetooth
       _startAutoSync(peerAddress);
     }
-  }
-
-  void _markMessagePending(String peerAddress, String messageId, bool isPending) {
-    final history = state.chatHistories[peerAddress];
-    if (history == null) return;
-    final updated = history.map((m) {
-      if (m.id == messageId) {
-        return m.copyWith(isPending: isPending);
-      }
-      return m;
-    }).toList();
-
-    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
-    currentHistories[peerAddress] = updated;
-    state = state.copyWith(chatHistories: currentHistories);
   }
 
   void _startAutoSync(String targetAddress) {
     if (_autoSyncTimer != null && _autoSyncTimer!.isActive) return;
 
-    _autoSyncTimer = Timer.periodic(const Duration(seconds: 4), (timer) async {
-      final pending = (state.chatHistories[targetAddress] ?? []).where((m) => m.isPending).toList();
+    int attempts = 0;
+    _autoSyncTimer = Timer.periodic(const Duration(seconds: 15), (timer) async {
+      attempts++;
+      final messages = await ChatDatabase.instance.getMessages(targetAddress);
+      final pending = messages.where((m) => m.isPending && m.isMe).toList();
 
       if (pending.isEmpty) {
         timer.cancel();
@@ -539,38 +832,53 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
 
       if (!state.isConnecting && state.isBluetoothEnabled && !state.isConnected) {
         final targetDevice = _findDeviceByAddress(targetAddress);
-        await connect(targetDevice);
+        await connect(targetDevice, isSilent: true);
+      }
+
+      if (attempts >= 10) {
+        timer.cancel();
+        _autoSyncTimer = null;
       }
     });
   }
 
   Future<void> _flushPendingMessages(String peerAddress) async {
-    final history = state.chatHistories[peerAddress];
-    if (history == null || history.isEmpty) return;
+    final messages = await ChatDatabase.instance.getMessages(peerAddress);
+    final pending = messages.where((m) => m.isPending && m.isMe).toList();
+    if (pending.isEmpty) return;
 
-    final updatedList = List<ChatMessage>.from(history);
-    bool changed = false;
+    final key = EncryptionService.deriveKey(state.chatPassphrase);
 
-    for (int i = 0; i < updatedList.length; i++) {
-      final msg = updatedList[i];
-      if (msg.isPending && msg.isMe) {
-        try {
-          final key = EncryptionService.deriveKey(state.chatPassphrase);
-          final encrypted = EncryptionService.encrypt(msg.text, key);
-          await repository.sendMessage(encrypted);
-          updatedList[i] = msg.copyWith(isPending: false);
-          changed = true;
-        } catch (_) {
-          break; // Stop flushing if transmission failed
-        }
+    for (final msg in pending) {
+      final frame = BluetoothFrame(
+        type: FrameType.chat,
+        senderAddress: state.localAdapterAddress ?? '',
+        senderName: state.localAdapterName ?? 'Me',
+        timestamp: msg.timestamp.millisecondsSinceEpoch,
+        payload: {
+          'id': msg.id,
+          'text': msg.text,
+          if (msg.replyToId != null)
+            'replyTo': {
+              'id': msg.replyToId,
+              'text': msg.replyToText,
+              'senderName': msg.replyToSender,
+            },
+        },
+      );
+
+      final encoded = BluetoothFrame.encode(frame, key);
+
+      try {
+        await repository.sendMessage(encoded);
+        await ChatDatabase.instance.updateMessageStatus(msg.id, MessageDeliveryStatus.sent);
+      } catch (_) {
+        break; // Stop flushing if transmission fails
       }
     }
 
-    if (changed) {
-      final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
-      currentHistories[peerAddress] = updatedList;
-      state = state.copyWith(chatHistories: currentHistories);
-    }
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
   }
 
   void clearError() {

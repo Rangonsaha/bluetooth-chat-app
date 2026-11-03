@@ -4,8 +4,8 @@ import 'core/app_colors.dart';
 import 'core/app_strings.dart';
 import 'core/background/bluetooth_monitor_service.dart';
 import 'core/notifications/notification_service.dart';
+import 'presentation/screens/chat_list_screen.dart';
 import 'presentation/screens/chat_screen.dart';
-import 'presentation/screens/device_scan_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -54,7 +54,7 @@ class BluetoothChatApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const DeviceScanScreen(),
+      home: const ChatListScreen(),
     );
   }
 }

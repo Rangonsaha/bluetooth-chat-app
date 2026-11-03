@@ -55,6 +55,18 @@ class MainActivity : FlutterActivity() {
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (isFinishing) {
+            BluetoothMonitorService.setAppUiActive(false)
+        }
+    }
+
+    override fun onDestroy() {
+        BluetoothMonitorService.setAppUiActive(false)
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         // Notification tapped while the app is already running.
