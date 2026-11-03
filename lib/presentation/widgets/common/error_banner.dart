@@ -21,9 +21,7 @@ class ErrorBanner extends StatelessWidget {
     return Container(
       width: double.infinity,
       color: backgroundColor,
-      padding: showIcon
-          ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8)
-          : const EdgeInsets.all(8),
+      padding: showIcon ? const EdgeInsets.symmetric(horizontal: 16, vertical: 8) : const EdgeInsets.all(8),
       child: Row(
         children: [
           if (showIcon) ...[

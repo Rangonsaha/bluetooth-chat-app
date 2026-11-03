@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bluetooth background monitor (BluetoothMonitorService) -->
+    <string name="bt_monitor_title">Bluetooth Chat is running</string>
+    <string name="bt_monitor_body">Receiving Bluetooth messages in the background.</string>
+    <string name="bg_message_undecryptable">🔒 New encrypted message</string>
+    <string name="bt_on_title">Bluetooth Turned ON</string>
+    <string name="bt_on_body">Bluetooth is active and ready to connect or receive messages.</string>
+</resources>

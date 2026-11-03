@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:bluetooth_chat_app/core/background/bluetooth_monitor_service.dart';
 import 'package:bluetooth_chat_app/core/encryption/encryption_service.dart';
 import 'package:bluetooth_chat_app/core/notifications/notification_service.dart';
 import 'package:bluetooth_chat_app/data/datasources/bluetooth_datasource.dart';
@@ -136,6 +137,28 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
 
   void setChatPassphrase(String passphrase) {
     state = state.copyWith(chatPassphrase: passphrase.trim());
+    BluetoothMonitorService.instance.setPassphrase(state.chatPassphrase);
+  }
+
+  /// Merges messages received by the background service while the app was closed.
+  Future<void> _loadBackgroundMessages() async {
+    final received = await BluetoothMonitorService.instance.consumeBackgroundMessages();
+    if (received.isEmpty) return;
+
+    final currentHistories = Map<String, List<ChatMessage>>.from(state.chatHistories);
+    for (final message in received) {
+      final history = currentHistories[message.address] ?? [];
+      currentHistories[message.address] = [
+        ...history,
+        ChatMessage(
+          id: '${message.timestamp.millisecondsSinceEpoch}_${history.length}',
+          text: message.text,
+          isMe: false,
+          timestamp: message.timestamp,
+        ),
+      ];
+    }
+    state = state.copyWith(chatHistories: currentHistories);
   }
 
   void _listenToStreams() {
@@ -212,7 +235,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       state = state.copyWith(isBluetoothEnabled: enabled);
       if (enabled) {
         if (!wasEnabled && _initialStateChecked) {
-          NotificationService.instance.showBluetoothEnabledNotification();
+          _notifyBluetoothEnabled();
         }
         loadPairedDevices();
         loadLocalAdapterInfo();
@@ -220,6 +243,13 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       }
       _initialStateChecked = true;
     });
+  }
+
+  /// Shows the "Bluetooth ON" notification unless the native background
+  /// monitor already posts it (avoids duplicate alerts on Android).
+  void _notifyBluetoothEnabled() {
+    if (BluetoothMonitorService.instance.handlesBluetoothOnNotification) return;
+    NotificationService.instance.showBluetoothEnabledNotification();
   }
 
   BluetoothDeviceEntity _findDeviceByAddress(String address) {
@@ -248,6 +278,8 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   }
 
   Future<void> _initialize() async {
+    await _loadBackgroundMessages();
+
     final enabled = await repository.isBluetoothEnabled();
     final granted = await repository.checkAndRequestPermissions();
     final locReq = await repository.isLocationServiceRequired();
@@ -275,7 +307,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       state = state.copyWith(isBluetoothEnabled: success);
       if (success) {
         if (!wasEnabled) {
-          NotificationService.instance.showBluetoothEnabledNotification();
+          _notifyBluetoothEnabled();
         }
         await loadLocalAdapterInfo();
         await loadPairedDevices();
