@@ -9,6 +9,7 @@ enum MessageDeliveryStatus {
 enum AttachmentKind {
   image,
   video,
+  audio,
   document;
 
   static AttachmentKind? fromName(String? name) {
@@ -40,6 +41,9 @@ class ChatMessage {
   final int? attachmentSize;
   final String? attachmentPath;
 
+  /// Length of a voice message.
+  final int? attachmentDurationMs;
+
   const ChatMessage({
     required this.id,
     required this.conversationAddress,
@@ -56,6 +60,7 @@ class ChatMessage {
     this.attachmentName,
     this.attachmentSize,
     this.attachmentPath,
+    this.attachmentDurationMs,
   });
 
   bool get isPending => status == MessageDeliveryStatus.pending;
@@ -68,6 +73,7 @@ class ChatMessage {
     final label = switch (attachmentKind) {
       AttachmentKind.image => '📷 Photo',
       AttachmentKind.video => '🎥 Video',
+      AttachmentKind.audio => '🎤 Voice message',
       AttachmentKind.document => '📄 ${attachmentName ?? 'Document'}',
       null => null,
     };
@@ -91,6 +97,7 @@ class ChatMessage {
     String? attachmentName,
     int? attachmentSize,
     String? attachmentPath,
+    int? attachmentDurationMs,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -108,6 +115,7 @@ class ChatMessage {
       attachmentName: attachmentName ?? this.attachmentName,
       attachmentSize: attachmentSize ?? this.attachmentSize,
       attachmentPath: attachmentPath ?? this.attachmentPath,
+      attachmentDurationMs: attachmentDurationMs ?? this.attachmentDurationMs,
     );
   }
 
@@ -128,6 +136,7 @@ class ChatMessage {
       'attachment_name': attachmentName,
       'attachment_size': attachmentSize,
       'attachment_path': attachmentPath,
+      'attachment_duration_ms': attachmentDurationMs,
     };
   }
 
@@ -151,6 +160,7 @@ class ChatMessage {
       attachmentName: map['attachment_name'] as String?,
       attachmentSize: map['attachment_size'] as int?,
       attachmentPath: map['attachment_path'] as String?,
+      attachmentDurationMs: map['attachment_duration_ms'] as int?,
     );
   }
 }

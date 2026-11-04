@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/files/attachment_store.dart';
 import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
@@ -6,66 +9,81 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
-/// A file the user chose, ready to hand to `BluetoothNotifier.sendAttachment`.
+/// A file ready to hand to `BluetoothNotifier.sendAttachment`.
 class PickedAttachment {
   final String name;
   final int size;
   final AttachmentKind? kind;
+  final int? durationMs;
   final Stream<List<int>> Function() open;
 
-  const PickedAttachment({required this.name, required this.size, required this.open, this.kind});
+  /// Temp file to delete once it has been copied into app storage.
+  final String? tempPath;
+
+  const PickedAttachment({
+    required this.name,
+    required this.size,
+    required this.open,
+    this.kind,
+    this.durationMs,
+    this.tempPath,
+  });
+
+  static Future<PickedAttachment> voice(String path, Duration duration) async {
+    final file = File(path);
+    return PickedAttachment(
+      name: 'Voice ${DateTime.now().millisecondsSinceEpoch}.m4a',
+      size: await file.length(),
+      kind: AttachmentKind.audio,
+      durationMs: duration.inMilliseconds,
+      open: file.openRead,
+      tempPath: path,
+    );
+  }
 }
 
-enum _Source { photo, camera, video, document }
+enum AttachmentSource { gallery, camera, video, document }
 
-/// Bottom sheet with Photo / Camera / Video / Document. Returns the picked
-/// files (empty if cancelled).
-class AttachmentPickerSheet {
-  static Future<List<PickedAttachment>> show(BuildContext context) async {
-    final source = await showModalBottomSheet<_Source>(
-      context: context,
-      builder: (ctx) => const _Sheet(),
-    );
-    if (source == null) return const [];
-    return _pick(source);
-  }
+/// Pickers behind the composer buttons. All return an empty list if cancelled.
+class AttachmentPicker {
+  static final _picker = ImagePicker();
 
-  static Future<List<PickedAttachment>> _pick(_Source source) async {
-    final picker = ImagePicker();
+  static Future<List<PickedAttachment>> pick(AttachmentSource source) async {
     switch (source) {
-      case _Source.photo:
-        // Re-encode to keep photos small: Bluetooth is slow.
-        final files = await picker.pickMultiImage(imageQuality: 80, maxWidth: 2048, maxHeight: 2048, limit: 10);
-        return Future.wait(files.map((f) => _fromXFile(f, AttachmentKind.image)));
-      case _Source.camera:
-        final f = await picker.pickImage(source: ImageSource.camera, imageQuality: 80, maxWidth: 2048, maxHeight: 2048);
+      case AttachmentSource.gallery:
+        // Photos and videos together, like Messenger. Photos are re-encoded
+        // smaller because Bluetooth is slow.
+        final files = await _picker.pickMultipleMedia(imageQuality: 80, maxWidth: 2048, maxHeight: 2048, limit: 10);
+        return Future.wait(files.map((f) => _fromXFile(f, AttachmentStore.kindFor(f.name))));
+      case AttachmentSource.camera:
+        final f = await _picker.pickImage(source: ImageSource.camera, imageQuality: 80, maxWidth: 2048, maxHeight: 2048);
         return f == null ? const [] : [await _fromXFile(f, AttachmentKind.image)];
-      case _Source.video:
-        final f = await picker.pickVideo(source: ImageSource.gallery);
+      case AttachmentSource.video:
+        final f = await _picker.pickVideo(source: ImageSource.gallery);
         return f == null ? const [] : [await _fromXFile(f, AttachmentKind.video)];
-      case _Source.document:
+      case AttachmentSource.document:
         final files = await FilePicker.pickFiles(type: FileType.any);
         return Future.wait(files.map((pf) => _fromXFile(pf.xFile, null, name: pf.name)));
     }
   }
 
   static Future<PickedAttachment> _fromXFile(XFile f, AttachmentKind? kind, {String? name}) async {
-    return PickedAttachment(
-      name: name ?? f.name,
-      size: await f.length(),
-      kind: kind,
-      open: f.openRead,
-    );
+    return PickedAttachment(name: name ?? f.name, size: await f.length(), kind: kind, open: f.openRead);
+  }
+
+  /// The "+" sheet: everything that isn't a one-tap button in the composer.
+  static Future<AttachmentSource?> showMore(BuildContext context) {
+    return showModalBottomSheet<AttachmentSource>(context: context, builder: (_) => const _MoreSheet());
   }
 }
 
-class _Sheet extends StatelessWidget {
-  const _Sheet();
+class _MoreSheet extends StatelessWidget {
+  const _MoreSheet();
 
   @override
   Widget build(BuildContext context) {
     final air = context.air;
-    Widget option(_Source s, IconData icon, String label, Color color) {
+    Widget option(AttachmentSource s, IconData icon, String label, Color color) {
       return Expanded(
         child: InkWell(
           borderRadius: AppRadius.mdAll,
@@ -99,10 +117,10 @@ class _Sheet extends StatelessWidget {
             const SizedBox(height: AppSpacing.sm),
             Row(
               children: [
-                option(_Source.photo, Icons.photo_library_rounded, AppStrings.attachPhoto, const Color(0xFF7C3AED)),
-                option(_Source.camera, Icons.photo_camera_rounded, AppStrings.attachCamera, const Color(0xFF0891B2)),
-                option(_Source.video, Icons.videocam_rounded, AppStrings.attachVideo, const Color(0xFFDC2626)),
-                option(_Source.document, Icons.insert_drive_file_rounded, AppStrings.attachDocument, const Color(0xFF2563EB)),
+                option(AttachmentSource.gallery, Icons.photo_library_rounded, AppStrings.attachPhoto, const Color(0xFF7C3AED)),
+                option(AttachmentSource.camera, Icons.photo_camera_rounded, AppStrings.attachCamera, const Color(0xFF0891B2)),
+                option(AttachmentSource.video, Icons.videocam_rounded, AppStrings.attachVideo, const Color(0xFFDC2626)),
+                option(AttachmentSource.document, Icons.insert_drive_file_rounded, AppStrings.attachDocument, const Color(0xFF2563EB)),
               ],
             ),
             const SizedBox(height: AppSpacing.sm),

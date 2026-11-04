@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bluetooth_chat_app/core/app_strings.dart';
 import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
@@ -110,16 +112,35 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToLatest();
   }
 
-  Future<void> _attach() async {
+  Future<void> _showMore() async {
+    final source = await AttachmentPicker.showMore(context);
+    if (source != null) await _pickAndSend(source);
+  }
+
+  Future<void> _pickAndSend(AttachmentSource source) async {
     final List<PickedAttachment> picked;
     try {
-      picked = await AttachmentPickerSheet.show(context);
+      picked = await AttachmentPicker.pick(source);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not pick file: $e')));
       }
       return;
     }
+    await _sendPicked(picked);
+  }
+
+  Future<void> _sendVoice(String path, Duration duration) async {
+    final voice = await PickedAttachment.voice(path, duration);
+    await _sendPicked([voice]);
+  }
+
+  void _sendLike() {
+    _messageController.text = '👍';
+    _sendMessage();
+  }
+
+  Future<void> _sendPicked(List<PickedAttachment> picked) async {
     if (picked.isEmpty || !mounted) return;
 
     final notifier = ref.read(bluetoothProvider.notifier);
@@ -132,11 +153,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         name: file.name,
         size: file.size,
         kind: file.kind,
+        durationMs: file.durationMs,
         targetAddress: widget.deviceAddress,
         replyToId: reply?.id,
         replyToText: reply?.previewText,
         replyToSender: reply == null ? null : (reply.isMe ? AppStrings.yourself : widget.deviceName),
       );
+      // Recordings live in the temp dir; sendAttachment has copied them.
+      if (file.tempPath != null) {
+        try {
+          await File(file.tempPath!).delete();
+        } catch (_) {}
+      }
     }
   }
 
@@ -190,6 +218,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final connection = resolvePeerConnection(state, widget.deviceAddress);
     final isConnected = connection == PeerConnection.connected;
     final isPeerTyping = state.isPeerTyping(widget.deviceAddress);
+    final hasPeer = widget.deviceAddress != null;
 
     // Follow new messages only when the user is already at the latest ones.
     ref.listen(bluetoothProvider, (previous, next) {
@@ -296,7 +325,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               isConnected: isConnected,
               onSend: _sendMessage,
               onChanged: _onTextChanged,
-              onAttach: widget.deviceAddress == null ? null : _attach,
+              onMore: hasPeer ? _showMore : null,
+              onCamera: hasPeer ? () => _pickAndSend(AttachmentSource.camera) : null,
+              onGallery: hasPeer ? () => _pickAndSend(AttachmentSource.gallery) : null,
+              onVoiceRecorded: hasPeer ? _sendVoice : null,
+              onLike: _sendLike,
             ),
           ],
         ),

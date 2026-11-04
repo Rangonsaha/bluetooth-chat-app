@@ -83,23 +83,27 @@ void main() {
 
       testWidgets('send button only fires with text', (tester) async {
         var sent = 0;
+        var liked = 0;
         final controller = TextEditingController();
         addTearDown(controller.dispose);
         await tester.pumpWidget(_wrap(
           Column(
             children: [
               const Spacer(),
-              MessageInputBar(controller: controller, isConnected: true, onSend: () => sent++),
+              MessageInputBar(controller: controller, isConnected: true, onSend: () => sent++, onLike: () => liked++),
             ],
           ),
           theme: entry.value,
         ));
 
-        await tester.tap(find.byIcon(Icons.send_rounded));
+        // Empty composer shows the like button (Messenger style), not send.
+        expect(find.byIcon(Icons.send_rounded), findsNothing);
+        await tester.tap(find.byIcon(Icons.thumb_up_alt_rounded));
+        expect(liked, 1);
         expect(sent, 0);
 
         await tester.enterText(find.byType(TextField), 'hey');
-        await tester.pump();
+        await tester.pumpAndSettle();
         await tester.tap(find.byIcon(Icons.send_rounded));
         expect(sent, 1);
       });

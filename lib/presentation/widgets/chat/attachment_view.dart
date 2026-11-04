@@ -5,6 +5,7 @@ import 'package:bluetooth_chat_app/core/files/attachment_store.dart';
 import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/chat/voice_message_player.dart';
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
 
@@ -66,6 +67,23 @@ class AttachmentView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isImage = message.attachmentKind == AttachmentKind.image;
+    if (message.attachmentKind == AttachmentKind.audio && _available) {
+      final status = _statusLine;
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 0, 2),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            VoiceMessagePlayer(message: message, fg: fg, meta: meta),
+            if (status != null) ...[
+              const SizedBox(height: 4),
+              Text(status, style: TextStyle(fontSize: 11, color: meta)),
+            ],
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: GestureDetector(
@@ -110,6 +128,7 @@ class AttachmentView extends StatelessWidget {
     final (IconData icon, Color tint) = switch (message.attachmentKind) {
       AttachmentKind.image => (Icons.image_outlined, const Color(0xFF7C3AED)),
       AttachmentKind.video => (Icons.play_circle_fill_rounded, const Color(0xFFDC2626)),
+      AttachmentKind.audio => (Icons.mic_rounded, const Color(0xFF059669)),
       _ => (Icons.insert_drive_file_rounded, const Color(0xFF2563EB)),
     };
     final status = _statusLine;

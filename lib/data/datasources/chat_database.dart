@@ -25,7 +25,7 @@ class ChatDatabase {
 
     return await openDatabase(
       path,
-      version: 3,
+      version: 4,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -60,6 +60,7 @@ class ChatDatabase {
         attachment_name TEXT,
         attachment_size INTEGER,
         attachment_path TEXT,
+        attachment_duration_ms INTEGER,
         FOREIGN KEY (conversation_address) REFERENCES conversations (address) ON DELETE CASCADE
       )
     ''');
@@ -245,6 +246,9 @@ class ChatDatabase {
       await db.execute('ALTER TABLE messages ADD COLUMN attachment_name TEXT');
       await db.execute('ALTER TABLE messages ADD COLUMN attachment_size INTEGER');
       await db.execute('ALTER TABLE messages ADD COLUMN attachment_path TEXT');
+    }
+    if (oldVersion < 4) {
+      await db.execute('ALTER TABLE messages ADD COLUMN attachment_duration_ms INTEGER');
     }
   }
 

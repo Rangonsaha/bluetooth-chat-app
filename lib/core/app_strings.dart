@@ -112,6 +112,15 @@ class AppStrings {
   static const String notReceived = 'Not received — will retry when the sender reconnects';
   static const String cannotOpenFile = 'No app found to open this file';
   static const String fileMissing = 'File not found on this device';
+  static const String cameraTooltip = 'Camera';
+  static const String galleryTooltip = 'Photos & videos';
+  static const String voiceTooltip = 'Record voice message';
+  static const String moreTooltip2 = 'More';
+  static const String likeTooltip = 'Send a like';
+  static const String cancel = 'Cancel';
+  static const String micPermissionDenied = 'Microphone permission is needed to record voice messages.';
+  static const String recordFailed = 'Could not start recording';
+  static const String voiceTooShort = 'Too short — tap the mic and speak a bit longer.';
 
   // ---------- Settings ----------
   static const String settings = 'Settings';

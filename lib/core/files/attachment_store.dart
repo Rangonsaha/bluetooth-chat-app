@@ -53,8 +53,10 @@ class AttachmentStore {
     final ext = p.extension(name).toLowerCase().replaceFirst('.', '');
     const images = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif'};
     const videos = {'mp4', 'mov', 'm4v', '3gp', 'mkv', 'webm', 'avi'};
+    const audio = {'m4a', 'aac', 'mp3', 'wav', 'ogg', 'opus', 'amr'};
     if (images.contains(ext)) return AttachmentKind.image;
     if (videos.contains(ext)) return AttachmentKind.video;
+    if (audio.contains(ext)) return AttachmentKind.audio;
     return AttachmentKind.document;
   }
 

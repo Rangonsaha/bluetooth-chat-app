@@ -215,6 +215,7 @@ class BluetoothMonitorService : Service() {
                         val label = when (payload.optString("kind")) {
                             "image" -> "📷 Photo"
                             "video" -> "🎥 Video"
+                            "audio" -> "🎤 Voice message"
                             else -> "📄 " + payload.optString("name", "File")
                         }
                         "$label · open Air Chat to receive"

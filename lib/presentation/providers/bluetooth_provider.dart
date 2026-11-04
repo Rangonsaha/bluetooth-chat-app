@@ -392,6 +392,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       attachmentKind: AttachmentKind.fromName(p['kind'] as String?) ?? AttachmentStore.kindFor(name),
       attachmentName: name,
       attachmentSize: size,
+      attachmentDurationMs: (p['durationMs'] as num?)?.toInt(),
     );
     // Only count it as unread once, even if the sender retries.
     if (existing == null) {
@@ -496,6 +497,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     required String name,
     required int size,
     AttachmentKind? kind,
+    int? durationMs,
     String? targetAddress,
     String? replyToId,
     String? replyToText,
@@ -543,6 +545,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       attachmentName: cleanName,
       attachmentSize: await file.length(),
       attachmentPath: file.path,
+      attachmentDurationMs: durationMs,
     );
 
     final targetDevice = _findDeviceByAddress(peerAddress);
@@ -591,6 +594,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
             'size': size,
             'chunks': totalChunks,
             'chunkSize': chunkSize,
+            if (msg.attachmentDurationMs != null) 'durationMs': msg.attachmentDurationMs,
             if (msg.text.isNotEmpty) 'text': msg.text,
             if (msg.replyToId != null)
               'replyTo': {

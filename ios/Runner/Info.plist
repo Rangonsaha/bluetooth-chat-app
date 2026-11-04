@@ -70,5 +70,7 @@
 	<string>Choose photos and videos to send over Bluetooth.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Take a photo to send over Bluetooth.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Record voice messages to send over Bluetooth.</string>
 </dict>
 </plist>
