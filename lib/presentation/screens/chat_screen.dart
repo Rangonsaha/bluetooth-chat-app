@@ -56,8 +56,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
+        // List is reversed, so offset 0 is the latest message.
         _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
+          0,
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOut,
         );
@@ -237,9 +238,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       )
                     : ListView.builder(
                         controller: _scrollController,
+                        // Reversed so the chat opens at the latest messages.
+                        reverse: true,
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                         itemCount: deviceMessages.length,
-                        itemBuilder: (context, index) {
+                        itemBuilder: (context, reversedIndex) {
+                          final index = deviceMessages.length - 1 - reversedIndex;
                           final message = deviceMessages[index];
                           final showDate = index == 0 ||
                               !_isSameDay(message.timestamp, deviceMessages[index - 1].timestamp);

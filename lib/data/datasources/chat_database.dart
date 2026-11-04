@@ -140,7 +140,7 @@ class ChatDatabase {
       'messages',
       where: 'conversation_address = ?',
       whereArgs: [cleanAddress],
-      orderBy: 'timestamp ASC',
+      orderBy: 'timestamp ASC, rowid ASC',
     );
 
     return result.map((map) => ChatMessage.fromMap(map)).toList();

@@ -325,7 +325,8 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       conversationAddress: peerAddress,
       text: text,
       isMe: false,
-      timestamp: DateTime.fromMillisecondsSinceEpoch(frame.timestamp),
+      // Local receive time: the sender's clock may differ from ours and break ordering.
+      timestamp: DateTime.now(),
       status: isChatActive ? MessageDeliveryStatus.read : MessageDeliveryStatus.delivered,
       replyToId: replyMap?['id'] as String?,
       replyToText: replyMap?['text'] as String?,
