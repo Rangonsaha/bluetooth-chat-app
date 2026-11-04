@@ -71,6 +71,7 @@ class MessageActionSheet extends StatelessWidget {
                         onReply();
                       },
                     ),
+                    if (message.text.trim().isNotEmpty)
                     _ActionRow(
                       icon: Icons.content_copy_rounded,
                       label: AppStrings.copy,

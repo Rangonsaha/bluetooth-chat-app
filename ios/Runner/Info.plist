@@ -66,5 +66,9 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos and videos to send over Bluetooth.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to send over Bluetooth.</string>
 </dict>
 </plist>

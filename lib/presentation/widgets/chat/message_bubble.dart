@@ -3,6 +3,7 @@ import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
 import 'package:bluetooth_chat_app/presentation/utils/time_format.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/chat/attachment_view.dart';
 import 'package:flutter/material.dart';
 
 /// One chat bubble. Consecutive messages from the same sender are grouped:
@@ -13,12 +14,16 @@ class MessageBubble extends StatelessWidget {
   final bool isLastInGroup;
   final VoidCallback onLongPress;
 
+  /// Upload/download progress of this message's attachment, if any.
+  final double? transferProgress;
+
   const MessageBubble({
     super.key,
     required this.message,
     required this.onLongPress,
     this.isFirstInGroup = true,
     this.isLastInGroup = true,
+    this.transferProgress,
   });
 
   @override
@@ -60,21 +65,28 @@ class MessageBubble extends StatelessWidget {
             children: [
               AnimatedOpacity(
                 duration: AppDurations.normal,
-                opacity: message.isPending ? 0.72 : 1,
+                opacity: message.isPending && transferProgress == null ? 0.72 : 1,
                 child: Container(
                   constraints: BoxConstraints(maxWidth: maxWidth),
-                  padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+                  padding: message.hasAttachment && !message.isDeleted
+                      ? const EdgeInsets.fromLTRB(4, 4, 8, 4)
+                      : const EdgeInsets.fromLTRB(12, 8, 10, 6),
                   decoration: BoxDecoration(
                     color: bg,
                     borderRadius: effectiveRadius,
                     border: isMe ? null : Border.all(color: air.border, width: 0.8),
                   ),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    // Attachments: time/status sits under the media, right-aligned.
+                    crossAxisAlignment: message.hasAttachment && !message.isDeleted
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (!message.isDeleted && (message.replyToText?.isNotEmpty ?? false))
                         _ReplyQuote(message: message, isMe: isMe),
+                      if (message.hasAttachment && !message.isDeleted)
+                        AttachmentView(message: message, progress: transferProgress, fg: fg, meta: meta),
                       _TextWithMeta(message: message, fg: fg, meta: meta),
                     ],
                   ),
@@ -124,6 +136,11 @@ class _TextWithMeta extends StatelessWidget {
         ],
       ],
     );
+
+    // Attachment without a caption: just the time/status under the media.
+    if (message.hasAttachment && !deleted && message.text.trim().isEmpty) {
+      return metaRow;
+    }
 
     return Wrap(
       alignment: WrapAlignment.end,

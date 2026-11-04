@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:io';
+import 'package:bluetooth_chat_app/core/files/attachment_store.dart';
+import 'package:bluetooth_chat_app/core/protocol/file_chunk_codec.dart';
 import 'package:bluetooth_chat_app/core/background/bluetooth_monitor_service.dart';
 import 'package:bluetooth_chat_app/core/encryption/encryption_service.dart';
 import 'package:bluetooth_chat_app/core/notifications/notification_service.dart';
@@ -42,6 +45,9 @@ class BluetoothState {
   final List<ConversationEntity> conversations;
   final Map<String, List<ChatMessage>> chatHistories;
   final Map<String, bool> peerTypingStatus;
+
+  /// Attachment transfers in progress (message id -> 0..1), both directions.
+  final Map<String, double> transferProgress;
   final String? activeChatAddress;
   final String? error;
 
@@ -63,6 +69,7 @@ class BluetoothState {
     this.conversations = const [],
     this.chatHistories = const {},
     this.peerTypingStatus = const {},
+    this.transferProgress = const {},
     this.activeChatAddress,
     this.error,
   });
@@ -95,6 +102,7 @@ class BluetoothState {
     List<ConversationEntity>? conversations,
     Map<String, List<ChatMessage>>? chatHistories,
     Map<String, bool>? peerTypingStatus,
+    Map<String, double>? transferProgress,
     Object? activeChatAddress = _undefined,
     String? error,
   }) {
@@ -116,6 +124,7 @@ class BluetoothState {
       conversations: conversations ?? this.conversations,
       chatHistories: chatHistories ?? this.chatHistories,
       peerTypingStatus: peerTypingStatus ?? this.peerTypingStatus,
+      transferProgress: transferProgress ?? this.transferProgress,
       activeChatAddress: activeChatAddress == _undefined ? this.activeChatAddress : activeChatAddress as String?,
       error: error,
     );
@@ -132,6 +141,12 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   Timer? _autoSyncTimer;
   final Map<String, Timer> _typingTimers = {};
   bool _initialStateChecked = false;
+
+  /// Incoming lines are handled one at a time, in arrival order.
+  Future<void> _incomingQueue = Future.value();
+  final Map<String, IncomingTransfer> _incomingTransfers = {};
+  final Map<String, String> _incomingTransferPeers = {};
+  final Set<String> _outgoingTransfers = {};
 
   @override
   BluetoothState build() {
@@ -211,47 +226,9 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   }
 
   void _listenToStreams() {
-    _messageSubscription = repository.messages.listen((rawText) async {
-      final key = EncryptionService.deriveKey(state.chatPassphrase);
-      final frame = BluetoothFrame.parse(rawText, key);
-      if (frame == null) return;
-
-      final peerDevice = state.connectedDevice;
-      final String rawAddress = (peerDevice?.address.isNotEmpty == true)
-          ? peerDevice!.address
-          : (frame.senderAddress.isNotEmpty && frame.senderAddress != '02:00:00:00:00:00'
-              ? frame.senderAddress
-              : 'UNKNOWN');
-
-      final String peerAddress = rawAddress.trim().toUpperCase();
-      if (peerAddress == 'UNKNOWN' || peerAddress == '02:00:00:00:00:00') return;
-
-      final senderName = frame.senderName.isNotEmpty
-          ? frame.senderName
-          : (peerDevice?.name.isNotEmpty == true ? peerDevice!.name : peerAddress);
-
-      switch (frame.type) {
-        case FrameType.chat:
-          await _handleIncomingChatMessage(frame, peerAddress, senderName);
-          break;
-        case FrameType.ack:
-          await _handleIncomingAck(frame, peerAddress);
-          break;
-        case FrameType.readAck:
-          await _handleIncomingReadAck(frame, peerAddress);
-          break;
-        case FrameType.typing:
-          _handleIncomingTyping(frame, peerAddress);
-          break;
-        case FrameType.reaction:
-          await _handleIncomingReaction(frame, peerAddress);
-          break;
-        case FrameType.delete:
-          await _handleIncomingDelete(frame, peerAddress);
-          break;
-        case FrameType.unknown:
-          break;
-      }
+    _messageSubscription = repository.messages.listen((rawText) {
+      // Serialize: a file's chunks must be handled after its `file` frame.
+      _incomingQueue = _incomingQueue.then((_) => _handleRawLine(rawText)).catchError((Object _) {});
     });
 
     _connectionSubscription = repository.connectionStateStream.listen((status) async {
@@ -264,6 +241,10 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         isConnected: status.isConnected,
         connectedDevice: status.isConnected ? (matchedDevice ?? state.connectedDevice) : null,
       );
+
+      if (!status.isConnected) {
+        await _abortIncomingTransfers();
+      }
 
       await loadConversations();
 
@@ -306,6 +287,380 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
       }
       _initialStateChecked = true;
     });
+  }
+
+  Future<void> _handleRawLine(String rawText) async {
+      final key = EncryptionService.deriveKey(state.chatPassphrase);
+
+      if (FileChunkCodec.isChunkLine(rawText)) {
+        await _handleIncomingChunk(rawText, key);
+        return;
+      }
+
+      final frame = BluetoothFrame.parse(rawText, key);
+      if (frame == null) return;
+
+      final peerDevice = state.connectedDevice;
+      final String rawAddress = (peerDevice?.address.isNotEmpty == true)
+          ? peerDevice!.address
+          : (frame.senderAddress.isNotEmpty && frame.senderAddress != '02:00:00:00:00:00'
+              ? frame.senderAddress
+              : 'UNKNOWN');
+
+      final String peerAddress = rawAddress.trim().toUpperCase();
+      if (peerAddress == 'UNKNOWN' || peerAddress == '02:00:00:00:00:00') return;
+
+      final senderName = frame.senderName.isNotEmpty
+          ? frame.senderName
+          : (peerDevice?.name.isNotEmpty == true ? peerDevice!.name : peerAddress);
+
+      switch (frame.type) {
+        case FrameType.chat:
+          await _handleIncomingChatMessage(frame, peerAddress, senderName);
+          break;
+        case FrameType.ack:
+          await _handleIncomingAck(frame, peerAddress);
+          break;
+        case FrameType.readAck:
+          await _handleIncomingReadAck(frame, peerAddress);
+          break;
+        case FrameType.typing:
+          _handleIncomingTyping(frame, peerAddress);
+          break;
+        case FrameType.reaction:
+          await _handleIncomingReaction(frame, peerAddress);
+          break;
+        case FrameType.delete:
+          await _handleIncomingDelete(frame, peerAddress);
+          break;
+        case FrameType.file:
+          await _handleIncomingFileStart(frame, peerAddress, senderName);
+          break;
+        case FrameType.fileEnd:
+          await _handleIncomingFileEnd(frame, peerAddress, senderName);
+          break;
+        case FrameType.unknown:
+          break;
+      }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Attachments: receiving
+  // ---------------------------------------------------------------------------
+
+  Future<void> _handleIncomingFileStart(BluetoothFrame frame, String peerAddress, String senderName) async {
+    final p = frame.payload;
+    final id = p['id'] as String?;
+    final name = AttachmentStore.sanitize((p['name'] as String?) ?? 'file');
+    final size = (p['size'] as num?)?.toInt() ?? 0;
+    final chunks = (p['chunks'] as num?)?.toInt() ?? 0;
+    final chunkSize = (p['chunkSize'] as num?)?.toInt() ?? FileChunkCodec.chunkSize;
+    if (id == null || id.isEmpty || size <= 0 || size > AttachmentStore.maxBytes || chunks <= 0) return;
+
+    // Already received (sender didn't get our ack): just ack again.
+    final existing = await ChatDatabase.instance.getMessage(id);
+    if (existing?.attachmentPath != null && await File(existing!.attachmentPath!).exists()) {
+      _sendAck(peerAddress, id, MessageDeliveryStatus.delivered);
+      return;
+    }
+
+    await _incomingTransfers.remove(id)?.abort();
+    try {
+      _incomingTransfers[id] = await IncomingTransfer.open(
+        id: id,
+        name: name,
+        size: size,
+        totalChunks: chunks,
+        chunkSize: chunkSize,
+      );
+      _incomingTransferPeers[id] = peerAddress;
+    } catch (_) {
+      return;
+    }
+
+    final replyMap = p['replyTo'] as Map<String, dynamic>?;
+    final placeholder = ChatMessage(
+      id: id,
+      conversationAddress: peerAddress,
+      text: (p['text'] as String?) ?? '',
+      isMe: false,
+      timestamp: existing?.timestamp ?? DateTime.now(),
+      status: MessageDeliveryStatus.delivered,
+      replyToId: replyMap?['id'] as String?,
+      replyToText: replyMap?['text'] as String?,
+      replyToSender: replyMap?['senderName'] as String?,
+      attachmentKind: AttachmentKind.fromName(p['kind'] as String?) ?? AttachmentStore.kindFor(name),
+      attachmentName: name,
+      attachmentSize: size,
+    );
+    // Only count it as unread once, even if the sender retries.
+    if (existing == null) {
+      await ChatDatabase.instance.saveMessage(placeholder, senderName: senderName);
+    }
+    _setProgress(id, 0);
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+  }
+
+  Future<void> _handleIncomingChunk(String line, List<int> key) async {
+    final chunk = await FileChunkCodec.decode(line, key);
+    if (chunk == null) return;
+    final transfer = _incomingTransfers[chunk.transferId];
+    if (transfer == null) return;
+
+    try {
+      await transfer.write(chunk.index, chunk.data);
+    } catch (_) {
+      return;
+    }
+    // Throttle UI updates to whole percents.
+    final before = state.transferProgress[transfer.id] ?? 0;
+    if (transfer.progress - before >= 0.01 || transfer.isComplete) {
+      _setProgress(transfer.id, transfer.progress);
+    }
+  }
+
+  Future<void> _handleIncomingFileEnd(BluetoothFrame frame, String peerAddress, String senderName) async {
+    final id = frame.payload['id'] as String?;
+    if (id == null) return;
+    final transfer = _incomingTransfers.remove(id);
+    _incomingTransferPeers.remove(id);
+    if (transfer == null) return;
+
+    String? path;
+    try {
+      path = await transfer.finish();
+    } catch (_) {
+      await transfer.abort();
+    }
+    _setProgress(id, null);
+
+    if (path == null) {
+      // Incomplete: ask the sender to queue it again.
+      _sendAck(peerAddress, id, MessageDeliveryStatus.pending);
+      await loadMessagesForDevice(peerAddress);
+      return;
+    }
+
+    await ChatDatabase.instance.updateAttachmentPath(id, path);
+    final isChatActive = state.activeChatAddress == peerAddress;
+    if (isChatActive) {
+      await ChatDatabase.instance.updateMessageStatus(id, MessageDeliveryStatus.read);
+      await ChatDatabase.instance.clearUnreadCount(peerAddress);
+    } else {
+      final msg = await ChatDatabase.instance.getMessage(id);
+      NotificationService.instance.showMessageNotification(
+        senderName: senderName,
+        message: msg?.previewText ?? '📎 Attachment',
+        deviceAddress: peerAddress,
+      );
+    }
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+    _sendAck(peerAddress, id, isChatActive ? MessageDeliveryStatus.read : MessageDeliveryStatus.delivered);
+  }
+
+  Future<void> _abortIncomingTransfers() async {
+    if (_incomingTransfers.isEmpty) return;
+    final transfers = _incomingTransfers.values.toList();
+    final peers = _incomingTransferPeers.values.toSet();
+    _incomingTransfers.clear();
+    _incomingTransferPeers.clear();
+    for (final t in transfers) {
+      await t.abort();
+      _setProgress(t.id, null);
+    }
+    for (final peer in peers) {
+      await loadMessagesForDevice(peer);
+    }
+  }
+
+  void _setProgress(String id, double? value) {
+    final map = Map<String, double>.from(state.transferProgress);
+    if (value == null) {
+      map.remove(id);
+    } else {
+      map[id] = value;
+    }
+    state = state.copyWith(transferProgress: map);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Attachments: sending
+  // ---------------------------------------------------------------------------
+
+  /// Copies the picked file into app storage, saves the message and sends it
+  /// (or queues it until the peer is connected).
+  Future<void> sendAttachment({
+    required Stream<List<int>> source,
+    required String name,
+    required int size,
+    AttachmentKind? kind,
+    String? targetAddress,
+    String? replyToId,
+    String? replyToText,
+    String? replyToSender,
+  }) async {
+    final rawPeerAddress = targetAddress ?? state.connectedDevice?.address;
+    if (rawPeerAddress == null || rawPeerAddress.isEmpty) {
+      state = state.copyWith(error: 'No target device specified');
+      return;
+    }
+    if (size <= 0) {
+      state = state.copyWith(error: 'This file is empty.');
+      return;
+    }
+    if (size > AttachmentStore.maxBytes) {
+      state = state.copyWith(
+        error: 'File is too large (${AttachmentStore.formatSize(size)}). '
+            'Max ${AttachmentStore.formatSize(AttachmentStore.maxBytes)} over Bluetooth.',
+      );
+      return;
+    }
+    final peerAddress = rawPeerAddress.trim().toUpperCase();
+    final cleanName = AttachmentStore.sanitize(name);
+    final msgId = DateTime.now().millisecondsSinceEpoch.toString();
+
+    final File file;
+    try {
+      file = await AttachmentStore.import(source, msgId, cleanName);
+    } catch (e) {
+      state = state.copyWith(error: 'Could not read the file: $e');
+      return;
+    }
+
+    final message = ChatMessage(
+      id: msgId,
+      conversationAddress: peerAddress,
+      text: '',
+      isMe: true,
+      timestamp: DateTime.now(),
+      status: MessageDeliveryStatus.pending,
+      replyToId: replyToId,
+      replyToText: replyToText,
+      replyToSender: replyToSender,
+      attachmentKind: kind ?? AttachmentStore.kindFor(cleanName),
+      attachmentName: cleanName,
+      attachmentSize: await file.length(),
+      attachmentPath: file.path,
+    );
+
+    final targetDevice = _findDeviceByAddress(peerAddress);
+    await ChatDatabase.instance.saveMessage(message, senderName: targetDevice.name);
+    await loadMessagesForDevice(peerAddress);
+    await loadConversations();
+
+    final connected = state.isConnected && state.connectedDevice?.address.toUpperCase() == peerAddress;
+    if (connected) {
+      final ok = await _transmitAttachment(message);
+      if (!ok) _startAutoSync(peerAddress);
+    } else {
+      _startAutoSync(peerAddress);
+    }
+  }
+
+  /// Streams one attachment to the connected peer. Returns true once every
+  /// chunk has been written; the message is then marked sent.
+  Future<bool> _transmitAttachment(ChatMessage msg) async {
+    final path = msg.attachmentPath;
+    if (path == null || !_outgoingTransfers.add(msg.id)) return false;
+
+    RandomAccessFile? openFile;
+    try {
+      final file = File(path);
+      if (!await file.exists()) {
+        state = state.copyWith(error: 'Attachment file is missing: ${msg.attachmentName}');
+        return false;
+      }
+      final size = await file.length();
+      final chunkSize = FileChunkCodec.chunkSize;
+      final totalChunks = (size + chunkSize - 1) ~/ chunkSize;
+      final key = EncryptionService.deriveKey(state.chatPassphrase);
+
+      _setProgress(msg.id, 0);
+      await repository.sendMessage(BluetoothFrame.encode(
+        BluetoothFrame(
+          type: FrameType.file,
+          senderAddress: state.localAdapterAddress ?? '',
+          senderName: state.localAdapterName ?? 'Me',
+          timestamp: msg.timestamp.millisecondsSinceEpoch,
+          payload: {
+            'id': msg.id,
+            'name': msg.attachmentName,
+            'kind': msg.attachmentKind?.name,
+            'size': size,
+            'chunks': totalChunks,
+            'chunkSize': chunkSize,
+            if (msg.text.isNotEmpty) 'text': msg.text,
+            if (msg.replyToId != null)
+              'replyTo': {
+                'id': msg.replyToId,
+                'text': msg.replyToText,
+                'senderName': msg.replyToSender,
+              },
+          },
+        ),
+        key,
+      ));
+
+      final raf = await file.open();
+      openFile = raf;
+      // Encrypt the next chunk while the current one is being written.
+      Future<String>? nextLine;
+      Future<String> encodeAt(int index) async {
+        await raf.setPosition(index * chunkSize);
+        final data = await raf.read(chunkSize);
+        return FileChunkCodec.encode(FileChunk(transferId: msg.id, index: index, data: data), key);
+      }
+
+      nextLine = encodeAt(0);
+      for (var i = 0; i < totalChunks; i++) {
+        final line = await nextLine!;
+        nextLine = i + 1 < totalChunks ? encodeAt(i + 1) : null;
+        await repository.sendMessage(line);
+        final progress = (i + 1) / totalChunks;
+        if (progress - (state.transferProgress[msg.id] ?? 0) >= 0.01 || i + 1 == totalChunks) {
+          _setProgress(msg.id, progress);
+        }
+      }
+
+      await repository.sendMessage(BluetoothFrame.encode(
+        BluetoothFrame(
+          type: FrameType.fileEnd,
+          senderAddress: state.localAdapterAddress ?? '',
+          senderName: state.localAdapterName ?? 'Me',
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          payload: {'id': msg.id},
+        ),
+        key,
+      ));
+
+      final current = await ChatDatabase.instance.getMessage(msg.id);
+      // An ack may already have arrived; never downgrade delivered/read.
+      if (current != null && current.status == MessageDeliveryStatus.pending) {
+        await ChatDatabase.instance.updateMessageStatus(msg.id, MessageDeliveryStatus.sent);
+      }
+      return true;
+    } catch (_) {
+      await ChatDatabase.instance.updateMessageStatus(msg.id, MessageDeliveryStatus.pending);
+      return false;
+    } finally {
+      await openFile?.close();
+      _outgoingTransfers.remove(msg.id);
+      _setProgress(msg.id, null);
+      await loadMessagesForDevice(msg.conversationAddress);
+      await loadConversations();
+    }
+  }
+
+  Future<void> _deleteAttachmentFile(String messageId) async {
+    final msg = await ChatDatabase.instance.getMessage(messageId);
+    final path = msg?.attachmentPath;
+    if (path == null) return;
+    try {
+      final file = File(path);
+      if (await file.exists()) await file.delete();
+    } catch (_) {}
   }
 
   Future<void> _handleIncomingChatMessage(
@@ -364,6 +719,8 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     await ChatDatabase.instance.updateMessageStatus(targetId, status);
     await loadMessagesForDevice(peerAddress);
     await loadConversations();
+    // Receiver got an incomplete attachment and asked for it again.
+    if (status == MessageDeliveryStatus.pending) _startAutoSync(peerAddress);
   }
 
   Future<void> _handleIncomingReadAck(BluetoothFrame frame, String peerAddress) async {
@@ -413,6 +770,9 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     final targetId = frame.payload['targetId'] as String?;
     if (targetId == null) return;
 
+    await _incomingTransfers.remove(targetId)?.abort();
+    _setProgress(targetId, null);
+    await _deleteAttachmentFile(targetId);
     await ChatDatabase.instance.markMessageDeleted(targetId);
     await loadMessagesForDevice(peerAddress);
     await loadConversations();
@@ -485,6 +845,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
 
   Future<void> deleteMessage(String targetId, bool deleteForEveryone, {String? targetAddress}) async {
     final peerAddress = targetAddress ?? state.connectedDevice?.address;
+    await _deleteAttachmentFile(targetId);
     if (deleteForEveryone) {
       await ChatDatabase.instance.markMessageDeleted(targetId);
       if (state.isConnected) {
@@ -851,6 +1212,12 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     final key = EncryptionService.deriveKey(state.chatPassphrase);
 
     for (final msg in pending) {
+      if (msg.hasAttachment) {
+        if (_outgoingTransfers.contains(msg.id)) continue; // already sending
+        if (!await _transmitAttachment(msg)) break;
+        continue;
+      }
+
       final frame = BluetoothFrame(
         type: FrameType.chat,
         senderAddress: state.localAdapterAddress ?? '',

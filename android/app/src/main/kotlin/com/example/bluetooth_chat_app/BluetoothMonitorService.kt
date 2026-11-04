@@ -189,6 +189,10 @@ class BluetoothMonitorService : Service() {
 
     /** Invoked on a socket thread for every line received while the app is closed. */
     private fun onBackgroundMessage(address: String, name: String, rawLine: String) {
+        // Encrypted file chunks (see FileChunkCodec on the Dart side). Files can
+        // only be received while the app is open, so drop them silently here.
+        if (rawLine.startsWith("EFC:")) return
+
         val key = ChatCrypto.deriveKey(passphrase(this))
         val decrypted = ChatCrypto.decrypt(rawLine, key) ?: getString(R.string.bg_message_undecryptable)
 
@@ -207,7 +211,16 @@ class BluetoothMonitorService : Service() {
                 }
                 val payload = json.optJSONObject("payload")
                 if (payload != null) {
-                    displayText = payload.optString("text", decrypted)
+                    displayText = if (frameType == "file") {
+                        val label = when (payload.optString("kind")) {
+                            "image" -> "📷 Photo"
+                            "video" -> "🎥 Video"
+                            else -> "📄 " + payload.optString("name", "File")
+                        }
+                        "$label · open Air Chat to receive"
+                    } else {
+                        payload.optString("text", decrypted)
+                    }
                 }
             }
         } catch (_: Exception) {
@@ -217,6 +230,9 @@ class BluetoothMonitorService : Service() {
         // Only display notification and save if it's an actual chat message
         if (frameType == "chat") {
             BackgroundMessageStore.add(this, address, senderDisplayName, displayText, System.currentTimeMillis())
+            showMessageNotification(address, senderDisplayName, displayText)
+        } else if (frameType == "file") {
+            // Not stored: the bytes can't be received in the background.
             showMessageNotification(address, senderDisplayName, displayText)
         }
     }

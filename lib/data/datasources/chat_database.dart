@@ -25,7 +25,7 @@ class ChatDatabase {
 
     return await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
     );
@@ -56,6 +56,10 @@ class ChatDatabase {
         reply_to_text TEXT,
         reply_to_sender TEXT,
         is_deleted INTEGER NOT NULL DEFAULT 0,
+        attachment_kind TEXT,
+        attachment_name TEXT,
+        attachment_size INTEGER,
+        attachment_path TEXT,
         FOREIGN KEY (conversation_address) REFERENCES conversations (address) ON DELETE CASCADE
       )
     ''');
@@ -102,7 +106,7 @@ class ChatDatabase {
     final convMap = {
       'address': cleanAddress,
       'name': displayName,
-      'last_message': message.isDeleted ? 'Message deleted' : message.text,
+      'last_message': message.previewText,
       'last_timestamp': message.timestamp.millisecondsSinceEpoch,
       'unread_count': currentUnread,
     };
@@ -153,6 +157,22 @@ class ChatDatabase {
     await db.update(
       'messages',
       {'status': status.name},
+      where: 'id = ?',
+      whereArgs: [messageId],
+    );
+  }
+
+  Future<ChatMessage?> getMessage(String messageId) async {
+    final db = await instance.database;
+    final rows = await db.query('messages', where: 'id = ?', whereArgs: [messageId], limit: 1);
+    return rows.isEmpty ? null : ChatMessage.fromMap(rows.first);
+  }
+
+  Future<void> updateAttachmentPath(String messageId, String path) async {
+    final db = await instance.database;
+    await db.update(
+      'messages',
+      {'attachment_path': path},
       where: 'id = ?',
       whereArgs: [messageId],
     );
@@ -219,6 +239,12 @@ class ChatDatabase {
   Future<void> _upgradeDB(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createSettingsTable(db);
+    }
+    if (oldVersion < 3) {
+      await db.execute('ALTER TABLE messages ADD COLUMN attachment_kind TEXT');
+      await db.execute('ALTER TABLE messages ADD COLUMN attachment_name TEXT');
+      await db.execute('ALTER TABLE messages ADD COLUMN attachment_size INTEGER');
+      await db.execute('ALTER TABLE messages ADD COLUMN attachment_path TEXT');
     }
   }
 

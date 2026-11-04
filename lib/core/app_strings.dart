@@ -98,6 +98,21 @@ class AppStrings {
   static const String deleteForEveryone = 'Delete for everyone';
   static const String quickEmojis = 'Emoji';
 
+  // ---------- Attachments ----------
+  static const String attachTooltip = 'Attach';
+  static const String attachTitle = 'Send a file';
+  static const String attachPhoto = 'Photo';
+  static const String attachCamera = 'Camera';
+  static const String attachVideo = 'Video';
+  static const String attachDocument = 'Document';
+  static const String attachHint = 'Files go directly over Bluetooth (max 25 MB). Large files take a while.';
+  static const String sending = 'Sending';
+  static const String receiving = 'Receiving';
+  static const String waitingToSend = 'Waiting to send';
+  static const String notReceived = 'Not received — will retry when the sender reconnects';
+  static const String cannotOpenFile = 'No app found to open this file';
+  static const String fileMissing = 'File not found on this device';
+
   // ---------- Settings ----------
   static const String settings = 'Settings';
   static const String appearance = 'Appearance';

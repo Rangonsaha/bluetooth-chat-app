@@ -5,6 +5,21 @@ enum MessageDeliveryStatus {
   read,
 }
 
+/// What a message carries besides text.
+enum AttachmentKind {
+  image,
+  video,
+  document;
+
+  static AttachmentKind? fromName(String? name) {
+    if (name == null) return null;
+    for (final k in values) {
+      if (k.name == name) return k;
+    }
+    return null;
+  }
+}
+
 class ChatMessage {
   final String id;
   final String conversationAddress;
@@ -18,6 +33,13 @@ class ChatMessage {
   final String? replyToSender;
   final bool isDeleted;
 
+  /// Attachment metadata. [attachmentPath] is the local file; it is null on the
+  /// receiving side until the whole file has arrived.
+  final AttachmentKind? attachmentKind;
+  final String? attachmentName;
+  final int? attachmentSize;
+  final String? attachmentPath;
+
   const ChatMessage({
     required this.id,
     required this.conversationAddress,
@@ -30,9 +52,28 @@ class ChatMessage {
     this.replyToText,
     this.replyToSender,
     this.isDeleted = false,
+    this.attachmentKind,
+    this.attachmentName,
+    this.attachmentSize,
+    this.attachmentPath,
   });
 
   bool get isPending => status == MessageDeliveryStatus.pending;
+  bool get hasAttachment => attachmentKind != null;
+
+  /// One-line summary used in conversation list, notifications and reply quotes.
+  String get previewText {
+    if (isDeleted) return 'Message deleted';
+    final caption = text.trim();
+    final label = switch (attachmentKind) {
+      AttachmentKind.image => '📷 Photo',
+      AttachmentKind.video => '🎥 Video',
+      AttachmentKind.document => '📄 ${attachmentName ?? 'Document'}',
+      null => null,
+    };
+    if (label == null) return text;
+    return caption.isEmpty ? label : '$label · $caption';
+  }
 
   ChatMessage copyWith({
     String? id,
@@ -46,6 +87,10 @@ class ChatMessage {
     String? replyToText,
     String? replyToSender,
     bool? isDeleted,
+    AttachmentKind? attachmentKind,
+    String? attachmentName,
+    int? attachmentSize,
+    String? attachmentPath,
   }) {
     return ChatMessage(
       id: id ?? this.id,
@@ -59,6 +104,10 @@ class ChatMessage {
       replyToText: replyToText ?? this.replyToText,
       replyToSender: replyToSender ?? this.replyToSender,
       isDeleted: isDeleted ?? this.isDeleted,
+      attachmentKind: attachmentKind ?? this.attachmentKind,
+      attachmentName: attachmentName ?? this.attachmentName,
+      attachmentSize: attachmentSize ?? this.attachmentSize,
+      attachmentPath: attachmentPath ?? this.attachmentPath,
     );
   }
 
@@ -75,6 +124,10 @@ class ChatMessage {
       'reply_to_text': replyToText,
       'reply_to_sender': replyToSender,
       'is_deleted': isDeleted ? 1 : 0,
+      'attachment_kind': attachmentKind?.name,
+      'attachment_name': attachmentName,
+      'attachment_size': attachmentSize,
+      'attachment_path': attachmentPath,
     };
   }
 
@@ -94,6 +147,10 @@ class ChatMessage {
       replyToText: map['reply_to_text'] as String?,
       replyToSender: map['reply_to_sender'] as String?,
       isDeleted: (map['is_deleted'] as int?) == 1,
+      attachmentKind: AttachmentKind.fromName(map['attachment_kind'] as String?),
+      attachmentName: map['attachment_name'] as String?,
+      attachmentSize: map['attachment_size'] as int?,
+      attachmentPath: map['attachment_path'] as String?,
     );
   }
 }

@@ -64,6 +64,36 @@ class EncryptionService {
     }
   }
 
+  /// Encrypts raw bytes. Output layout: iv(16) | hmac(32) | ciphertext.
+  /// Used for file chunks, where the text format's JSON + double base64 would
+  /// more than double the bytes sent over Bluetooth.
+  static Uint8List encryptBytes(Uint8List data, List<int> keyBytes) {
+    final random = Random.secure();
+    final ivBytes = Uint8List.fromList(List<int>.generate(16, (_) => random.nextInt(256)));
+    final cipherText = _aesCbcEncrypt(data, Uint8List.fromList(keyBytes), ivBytes);
+    final macBytes = Hmac(sha256, keyBytes).convert([...ivBytes, ...cipherText]).bytes;
+
+    final out = Uint8List(16 + 32 + cipherText.length);
+    out.setRange(0, 16, ivBytes);
+    out.setRange(16, 48, macBytes);
+    out.setRange(48, out.length, cipherText);
+    return out;
+  }
+
+  /// Reverses [encryptBytes]. Returns null if the data was tampered with or
+  /// the passphrase differs.
+  static Uint8List? decryptBytes(Uint8List data, List<int> keyBytes) {
+    if (data.length < 48 + 16 || (data.length - 48) % 16 != 0) return null;
+    final ivBytes = Uint8List.sublistView(data, 0, 16);
+    final macBytes = Uint8List.sublistView(data, 16, 48);
+    final cipherText = Uint8List.sublistView(data, 48);
+
+    final expectedMac = Hmac(sha256, keyBytes).convert([...ivBytes, ...cipherText]).bytes;
+    if (!_constantTimeEquals(macBytes, expectedMac)) return null;
+
+    return _aesCbcDecrypt(cipherText, Uint8List.fromList(keyBytes), ivBytes);
+  }
+
   static bool _constantTimeEquals(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
     var result = 0;

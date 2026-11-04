@@ -7,6 +7,7 @@ import 'package:bluetooth_chat_app/presentation/navigation/app_navigator.dart';
 import 'package:bluetooth_chat_app/presentation/providers/bluetooth_provider.dart';
 import 'package:bluetooth_chat_app/presentation/utils/peer_connection.dart';
 import 'package:bluetooth_chat_app/presentation/utils/time_format.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/chat/attachment_picker_sheet.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat/chat_header.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat/connection_status_banner.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat/date_separator.dart';
@@ -99,7 +100,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       text,
       targetAddress: widget.deviceAddress,
       replyToId: _replyingMessage?.id,
-      replyToText: _replyingMessage?.text,
+      replyToText: _replyingMessage?.previewText,
       replyToSender: _replyingMessage?.isMe == true ? AppStrings.yourself : widget.deviceName,
     );
     _messageController.clear();
@@ -107,6 +108,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _isTypingSent = false;
     notifier.sendTypingStatus(false, targetAddress: widget.deviceAddress);
     _scrollToLatest();
+  }
+
+  Future<void> _attach() async {
+    final List<PickedAttachment> picked;
+    try {
+      picked = await AttachmentPickerSheet.show(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not pick file: $e')));
+      }
+      return;
+    }
+    if (picked.isEmpty || !mounted) return;
+
+    final notifier = ref.read(bluetoothProvider.notifier);
+    final reply = _replyingMessage;
+    if (reply != null) setState(() => _replyingMessage = null);
+    _scrollToLatest();
+    for (final file in picked) {
+      await notifier.sendAttachment(
+        source: file.open(),
+        name: file.name,
+        size: file.size,
+        kind: file.kind,
+        targetAddress: widget.deviceAddress,
+        replyToId: reply?.id,
+        replyToText: reply?.previewText,
+        replyToSender: reply == null ? null : (reply.isMe ? AppStrings.yourself : widget.deviceName),
+      );
+    }
   }
 
   void _onTextChanged(String text) {
@@ -226,6 +257,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                     isFirstInGroup: showDate || !_joins(prev, message),
                                     isLastInGroup: next == null || !_joins(message, next),
                                     onLongPress: () => _showActionSheet(message),
+                                    transferProgress: state.transferProgress[message.id],
                                   ),
                                 ],
                               ),
@@ -264,6 +296,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               isConnected: isConnected,
               onSend: _sendMessage,
               onChanged: _onTextChanged,
+              onAttach: widget.deviceAddress == null ? null : _attach,
             ),
           ],
         ),

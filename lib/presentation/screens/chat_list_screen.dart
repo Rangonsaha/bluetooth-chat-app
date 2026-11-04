@@ -42,10 +42,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
     final all = state.conversations;
     final conversations = _query.isEmpty
         ? all
-        : all
-            .where((c) =>
-                c.name.toLowerCase().contains(_query) || c.lastMessage.toLowerCase().contains(_query))
-            .toList();
+        : all.where((c) => c.name.toLowerCase().contains(_query) || c.lastMessage.toLowerCase().contains(_query)).toList();
 
     final Widget body;
     if (all.isEmpty) {
@@ -106,8 +103,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
               isConnected: state.isConnected,
               isConnecting: state.isConnecting,
               connectedName: state.connectedDevice?.name.isNotEmpty == true
-                  ? state.connectedDevice!.name
-                  : state.connectedDevice?.address,
+                  ? state.connectedDevice!.name : state.connectedDevice?.address,
               onTurnOn: notifier.enableBluetooth,
               onConnect: () => AppNavigator.openDevices(context),
             ),

@@ -42,7 +42,7 @@ class ReplyPreviewBar extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    replyMessage.text,
+                    replyMessage.previewText,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: context.text.bodySmall,

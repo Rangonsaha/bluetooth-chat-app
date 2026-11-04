@@ -8,6 +8,10 @@ enum FrameType {
   typing,
   reaction,
   delete,
+  /// Announces an attachment: id, name, size, kind, chunk count. The bytes
+  /// follow as `EFC:` chunk lines (see FileChunkCodec), then [fileEnd].
+  file,
+  fileEnd,
   unknown,
 }
 

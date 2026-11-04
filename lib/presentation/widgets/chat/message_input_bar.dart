@@ -10,6 +10,7 @@ class MessageInputBar extends StatelessWidget {
   final bool isConnected;
   final VoidCallback onSend;
   final ValueChanged<String>? onChanged;
+  final VoidCallback? onAttach;
 
   const MessageInputBar({
     super.key,
@@ -17,6 +18,7 @@ class MessageInputBar extends StatelessWidget {
     required this.isConnected,
     required this.onSend,
     this.onChanged,
+    this.onAttach,
   });
 
   static const _emojis = ['👍', '❤️', '😊', '😂', '🔥', '🎉', '👋', '🙏', '💯', '✅', '😍', '😮', '😢', '🤝', '👏'];
@@ -90,6 +92,13 @@ class MessageInputBar extends StatelessWidget {
               icon: Icon(Icons.emoji_emotions_outlined, color: air.textSecondary),
               onPressed: () => _showEmojiPicker(context),
             ),
+            if (onAttach != null)
+              IconButton(
+                tooltip: AppStrings.attachTooltip,
+                visualDensity: VisualDensity.compact,
+                icon: Icon(Icons.attach_file_rounded, color: air.textSecondary),
+                onPressed: onAttach,
+              ),
             Expanded(
               child: TextField(
                 controller: controller,
