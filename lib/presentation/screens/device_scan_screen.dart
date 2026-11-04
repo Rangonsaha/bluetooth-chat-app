@@ -1,15 +1,15 @@
-import 'package:bluetooth_chat_app/core/app_colors.dart';
 import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
+import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:bluetooth_chat_app/domain/entities/bluetooth_device.dart';
+import 'package:bluetooth_chat_app/presentation/navigation/app_navigator.dart';
 import 'package:bluetooth_chat_app/presentation/providers/bluetooth_provider.dart';
-import 'package:bluetooth_chat_app/presentation/screens/chat_screen.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/common/error_banner.dart';
-import 'package:bluetooth_chat_app/presentation/widgets/device_scan/action_banner.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/common/notice_card.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/common/section_label.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/device_scan/device_list_view.dart';
-import 'package:bluetooth_chat_app/presentation/widgets/device_scan/discoverable_banner.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/device_scan/local_device_banner.dart';
-import 'package:bluetooth_chat_app/presentation/widgets/device_scan/scan_button.dart';
-import 'package:bluetooth_chat_app/presentation/widgets/device_scan/scan_icon_button.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/device_scan/scan_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,132 +26,129 @@ class DeviceScanScreen extends ConsumerWidget {
     ref.listen(bluetoothProvider.select((s) => s.isConnected), (previous, isConnected) {
       if (isConnected && (previous == false || previous == null) && context.mounted) {
         final currentConnectedDevice = ref.read(bluetoothProvider).connectedDevice;
-        // Check if top route is already ChatScreen to prevent double-push
-        final isAlreadyOnChat = ModalRoute.of(context)?.isCurrent != true;
-        if (!isAlreadyOnChat) {
-          _pushChat(
+        // Only push when this screen is on top, to prevent a double push.
+        final isOnTop = ModalRoute.of(context)?.isCurrent == true;
+        if (isOnTop) {
+          AppNavigator.openChat(
             context,
-            name: currentConnectedDevice?.name.isNotEmpty == true ? currentConnectedDevice!.name : AppStrings.connectedDevice,
+            name: currentConnectedDevice?.name.isNotEmpty == true
+                ? currentConnectedDevice!.name
+                : AppStrings.connectedDevice,
             address: currentConnectedDevice?.address,
           );
         }
       }
     });
 
+    final notices = <Widget>[
+      if (!state.isBluetoothEnabled)
+        NoticeCard(
+          icon: Icons.bluetooth_disabled_rounded,
+          tone: NoticeTone.danger,
+          title: AppStrings.bluetoothOffTitle,
+          message: AppStrings.bluetoothOffBody,
+          actionLabel: AppStrings.turnOn,
+          onAction: notifier.enableBluetooth,
+        ),
+      if (state.isBluetoothEnabled && !state.permissionGranted)
+        NoticeCard(
+          icon: Icons.shield_outlined,
+          tone: NoticeTone.warning,
+          title: AppStrings.permissionRequired,
+          message: AppStrings.permissionBody,
+          actionLabel: AppStrings.grant,
+          onAction: notifier.checkPermissions,
+        ),
+      if (state.isBluetoothEnabled && state.isLocationRequired && !state.isLocationEnabled)
+        NoticeCard(
+          icon: Icons.location_off_outlined,
+          tone: NoticeTone.warning,
+          title: AppStrings.locationRequired,
+          message: AppStrings.locationBody,
+          actionLabel: AppStrings.enable,
+          onAction: notifier.openLocationSettings,
+        ),
+    ];
+
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(AppStrings.appTitle),
-        actions: [
-          ScanIconButton(
-            isScanning: state.isScanning,
-            onPressed: canScan ? notifier.scan : null,
-          ),
-        ],
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        foregroundColor: AppColors.white,
-      ),
-      body: Column(
-        children: [
-          if (state.isScanning) const LinearProgressIndicator(),
-
-          // Local device info (my device name & address)
-          if (state.isBluetoothEnabled)
-            LocalDeviceBanner(
-              name: state.localAdapterName,
-              address: state.localAdapterAddress,
+      appBar: AppBar(title: const Text(AppStrings.devices)),
+      body: RefreshIndicator(
+        onRefresh: canScan ? notifier.scan : () async {},
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (state.error != null)
+              SliverToBoxAdapter(child: ErrorBanner(message: state.error!, onClose: notifier.clearError)),
+            for (final notice in notices)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(AppSpacing.gutter, AppSpacing.sm, AppSpacing.gutter, 0),
+                sliver: SliverToBoxAdapter(child: notice),
+              ),
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.md)),
+            SliverToBoxAdapter(
+              child: ScanPanel(
+                isScanning: state.isScanning,
+                onScan: canScan ? notifier.scan : null,
+                onStop: notifier.stopScan,
+              ),
             ),
-
-          // Bluetooth OFF
-          if (!state.isBluetoothEnabled)
-            ActionBanner(
-              icon: Icons.bluetooth_disabled,
-              iconColor: AppColors.warning,
-              backgroundColor: AppColors.warningSurface,
-              message: AppStrings.bluetoothOff,
-              messageStyle: const TextStyle(fontWeight: FontWeight.bold),
-              action: ElevatedButton(
-                onPressed: notifier.enableBluetooth,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.warning,
-                  foregroundColor: AppColors.white,
+            if (state.isBluetoothEnabled) ...[
+              const SliverToBoxAdapter(child: SectionLabel(title: AppStrings.thisPhone)),
+              SliverToBoxAdapter(
+                child: _Card(
+                  child: Column(
+                    children: [
+                      LocalDeviceBanner(name: state.localAdapterName, address: state.localAdapterAddress),
+                      const SizedBox(height: AppSpacing.md),
+                      const Divider(),
+                      const SizedBox(height: AppSpacing.sm),
+                      Row(
+                        children: [
+                          Icon(Icons.visibility_outlined, size: 20, color: context.air.textSecondary),
+                          const SizedBox(width: AppSpacing.md),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(AppStrings.beDiscoverable, style: context.text.titleSmall),
+                                Text(AppStrings.beDiscoverableBody, style: context.text.bodySmall),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          TextButton(
+                            onPressed: () => notifier.setDiscoverable(120),
+                            child: const Text(AppStrings.makeDiscoverable),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Text(AppStrings.turnOn),
               ),
-            ),
-
-          // Permission needed
-          if (state.isBluetoothEnabled && !state.permissionGranted)
-            ActionBanner(
-              icon: Icons.security,
-              iconColor: AppColors.caution,
-              backgroundColor: AppColors.cautionSurface,
-              message: AppStrings.permissionRequired,
-              messageStyle: const TextStyle(fontSize: 13),
-              action: TextButton(
-                onPressed: notifier.checkPermissions,
-                child: const Text(AppStrings.grant),
-              ),
-            ),
-
-          // Location service required
-          if (state.isBluetoothEnabled && state.isLocationRequired && !state.isLocationEnabled)
-            ActionBanner(
-              icon: Icons.location_off,
-              iconColor: AppColors.error,
-              backgroundColor: AppColors.errorSurface,
-              message: AppStrings.locationRequired,
-              messageStyle: const TextStyle(fontSize: 12, color: AppColors.textPrimary),
-              action: ElevatedButton(
-                onPressed: notifier.openLocationSettings,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.error,
-                  foregroundColor: AppColors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                ),
-                child: const Text(AppStrings.enable),
-              ),
-            ),
-
-          if (state.error != null)
-            ErrorBanner(message: state.error!, onClose: notifier.clearError),
-
-          // Server listening notice + make discoverable
-          if (state.isBluetoothEnabled) DiscoverableBanner(onMakeDiscoverable: () => notifier.setDiscoverable(120)),
-
-          ScanButton(
-            isScanning: state.isScanning,
-            onPressed: canScan ? notifier.scan : null,
-          ),
-
-          Expanded(
-            child: DeviceListView(
+            ],
+            DeviceListSlivers(
               pairedDevices: state.pairedDevices,
               discoveredDevices: state.devices,
               isScanning: state.isScanning,
               connectingAddress: state.isConnecting ? state.connectingDeviceAddress : null,
+              connectedAddress: state.isConnected ? state.connectedDevice?.address : null,
               onOpenChat: (device) => _openChat(context, ref, device),
               onConnect: (device) => _connectToDevice(context, ref, device),
               onPair: (device) => notifier.bondDevice(device.address),
             ),
-          ),
-        ],
+            const SliverToBoxAdapter(child: SizedBox(height: AppSpacing.xxxl)),
+          ],
+        ),
       ),
     );
   }
 
-  void _pushChat(BuildContext context, {required String name, String? address}) {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChatScreen(deviceName: name, deviceAddress: address),
-      ),
-    );
-  }
-
-  String _displayName(BluetoothDeviceEntity device) => device.name.isNotEmpty ? device.name : AppStrings.unknownDevice;
+  String _displayName(BluetoothDeviceEntity device) =>
+      device.name.isNotEmpty ? device.name : AppStrings.unknownDevice;
 
   void _openChat(BuildContext context, WidgetRef ref, BluetoothDeviceEntity device) {
-    _pushChat(context, name: _displayName(device), address: device.address);
+    AppNavigator.openChat(context, name: _displayName(device), address: device.address);
 
     // If not connected yet, start connection attempt in background
     final state = ref.read(bluetoothProvider);
@@ -169,15 +166,35 @@ class DeviceScanScreen extends ConsumerWidget {
     if (!context.mounted) return;
 
     if (success) {
-      _pushChat(context, name: _displayName(device), address: device.address);
+      // The isConnected listener above already opens the chat when this screen is on top.
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        AppNavigator.openChat(context, name: _displayName(device), address: device.address);
+      }
     } else {
       final error = ref.read(bluetoothProvider).error;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(error ?? AppStrings.connectionFailed),
-          backgroundColor: AppColors.error,
-        ),
+        SnackBar(content: Text(error ?? AppStrings.connectionFailed)),
       );
     }
+  }
+}
+
+class _Card extends StatelessWidget {
+  final Widget child;
+  const _Card({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final air = context.air;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: AppSpacing.gutter),
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: air.surface,
+        borderRadius: AppRadius.lgAll,
+        border: Border.all(color: air.border),
+      ),
+      child: child,
+    );
   }
 }

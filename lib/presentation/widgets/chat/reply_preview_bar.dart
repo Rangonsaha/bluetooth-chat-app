@@ -1,61 +1,59 @@
+import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
+import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
 import 'package:flutter/material.dart';
 
 class ReplyPreviewBar extends StatelessWidget {
   final ChatMessage replyMessage;
+  final String peerName;
   final VoidCallback onCancel;
 
   const ReplyPreviewBar({
     super.key,
     required this.replyMessage,
+    required this.peerName,
     required this.onCancel,
   });
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final air = context.air;
+    final primary = context.colors.primary;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade100,
-        border: Border(
-          top: BorderSide(color: Colors.grey.shade300, width: 1),
-          left: BorderSide(color: primary, width: 4),
-        ),
-      ),
+      color: air.surface,
+      padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.sm, AppSpacing.xs, 0),
       child: Row(
         children: [
+          Icon(Icons.reply_rounded, color: primary, size: 22),
+          const SizedBox(width: AppSpacing.md),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  replyMessage.isMe ? 'Replying to Yourself' : 'Replying to Message',
-                  style: TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
-                    color: primary,
+            child: Container(
+              padding: const EdgeInsets.only(left: AppSpacing.sm + 2),
+              decoration: BoxDecoration(border: Border(left: BorderSide(color: primary, width: 3))),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    AppStrings.replyingTo(replyMessage.isMe ? AppStrings.yourself : peerName),
+                    style: context.text.labelMedium?.copyWith(color: primary),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  replyMessage.text,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.grey.shade800,
+                  const SizedBox(height: 2),
+                  Text(
+                    replyMessage.text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.bodySmall,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           IconButton(
-            icon: const Icon(Icons.close_rounded, size: 20),
+            icon: Icon(Icons.close_rounded, size: 20, color: air.textSecondary),
             onPressed: onCancel,
-            tooltip: 'Cancel Reply',
           ),
         ],
       ),

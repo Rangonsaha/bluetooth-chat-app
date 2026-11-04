@@ -1,12 +1,15 @@
-import 'package:bluetooth_chat_app/core/app_colors.dart';
 import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
+import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
 
+/// Composer: emoji picker, multi-line field and an animated send button.
+/// When not connected the send button queues the message (outbox).
 class MessageInputBar extends StatelessWidget {
   final TextEditingController controller;
   final bool isConnected;
   final VoidCallback onSend;
-  final Function(String text)? onChanged;
+  final ValueChanged<String>? onChanged;
 
   const MessageInputBar({
     super.key,
@@ -16,97 +19,51 @@ class MessageInputBar extends StatelessWidget {
     this.onChanged,
   });
 
-  void _showEmojiPicker(BuildContext context) {
-    const emojis = ['👍', '❤️', '😊', '😂', '🔥', '🎉', '👋', '🙏', '💯', '✅'];
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => Container(
-        height: 180,
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Quick Emojis',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: GridView.builder(
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 5,
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                ),
-                itemCount: emojis.length,
-                itemBuilder: (context, index) {
-                  return InkWell(
-                    onTap: () {
-                      controller.text += emojis[index];
-                      controller.selection = TextSelection.fromPosition(
-                        TextPosition(offset: controller.text.length),
-                      );
-                      Navigator.pop(ctx);
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Center(
-                      child: Text(
-                        emojis[index],
-                        style: const TextStyle(fontSize: 28),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+  static const _emojis = ['👍', '❤️', '😊', '😂', '🔥', '🎉', '👋', '🙏', '💯', '✅', '😍', '😮', '😢', '🤝', '👏'];
+
+  void _insertEmoji(String emoji) {
+    final text = controller.text;
+    final sel = controller.selection;
+    final start = sel.isValid ? sel.start : text.length;
+    final end = sel.isValid ? sel.end : text.length;
+    final updated = text.replaceRange(start, end, emoji);
+    controller.value = TextEditingValue(
+      text: updated,
+      selection: TextSelection.collapsed(offset: start + emoji.length),
     );
+    onChanged?.call(updated);
   }
 
-  void _showAttachmentOptions(BuildContext context) {
-    showModalBottomSheet(
+  void _showEmojiPicker(BuildContext context) {
+    showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Attachments over Bluetooth',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-            ),
-            const SizedBox(height: 16),
-            ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Colors.purpleAccent,
-                child: Icon(Icons.image_rounded, color: Colors.white),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(AppStrings.quickEmojis, style: ctx.text.titleMedium),
+              const SizedBox(height: AppSpacing.md),
+              GridView.count(
+                shrinkWrap: true,
+                crossAxisCount: 5,
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  for (final e in _emojis)
+                    InkWell(
+                      borderRadius: AppRadius.mdAll,
+                      onTap: () {
+                        _insertEmoji(e);
+                        Navigator.pop(ctx);
+                      },
+                      child: Center(child: Text(e, style: const TextStyle(fontSize: 28))),
+                    ),
+                ],
               ),
-              title: const Text('Image Attachment UI'),
-              subtitle: const Text('Bluetooth image transfer capability ready'),
-              onTap: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Attachment button UI triggered')),
-                );
-              },
-            ),
-            ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Colors.blueAccent,
-                child: Icon(Icons.insert_drive_file_rounded, color: Colors.white),
-              ),
-              title: const Text('File Attachment UI'),
-              subtitle: const Text('Direct device file transfer UI'),
-              onTap: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Attachment button UI triggered')),
-                );
-              },
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -114,62 +71,121 @@ class MessageInputBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final air = context.air;
+    final primary = context.colors.primary;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
-        color: theme.scaffoldBackgroundColor,
-        boxShadow: const [
-          BoxShadow(color: AppColors.shadow, offset: Offset(0, -2), blurRadius: 4),
-        ],
+        color: air.surface,
+        border: Border(top: BorderSide(color: air.border)),
       ),
-      child: Row(
-        children: [
-          IconButton(
-            icon: Icon(Icons.add_circle_outline_rounded, color: theme.colorScheme.primary),
-            onPressed: () => _showAttachmentOptions(context),
-            tooltip: 'Attachments',
-          ),
-          IconButton(
-            icon: Icon(Icons.sentiment_satisfied_alt_rounded, color: theme.colorScheme.primary),
-            onPressed: () => _showEmojiPicker(context),
-            tooltip: 'Emojis',
-          ),
-          Expanded(
-            child: TextField(
-              controller: controller,
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: onChanged,
-              decoration: InputDecoration(
-                hintText: isConnected
-                    ? AppStrings.hintEncryptedMessage
-                    : AppStrings.hintAdvanceMessage,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  borderSide: BorderSide.none,
+      padding: const EdgeInsets.fromLTRB(AppSpacing.xs, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            IconButton(
+              tooltip: AppStrings.emojiTooltip,
+              icon: Icon(Icons.emoji_emotions_outlined, color: air.textSecondary),
+              onPressed: () => _showEmojiPicker(context),
+            ),
+            Expanded(
+              child: TextField(
+                controller: controller,
+                onChanged: onChanged,
+                minLines: 1,
+                maxLines: 5,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                style: context.text.bodyLarge,
+                decoration: const InputDecoration(
+                  hintText: AppStrings.messageHint,
+                  isDense: true,
+                  contentPadding: EdgeInsets.symmetric(horizontal: AppSpacing.lg, vertical: 11),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(22)),
+                    borderSide: BorderSide.none,
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(22)),
+                    borderSide: BorderSide.none,
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(22)),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
-                filled: true,
-                fillColor: AppColors.neutralLight,
               ),
-              onSubmitted: (_) => onSend(),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) {
+                final hasText = value.text.trim().isNotEmpty;
+                return _SendButton(
+                  enabled: hasText,
+                  queued: !isConnected,
+                  color: primary,
+                  disabledColor: air.surfaceMuted,
+                  disabledIconColor: air.textTertiary,
+                  onPressed: onSend,
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SendButton extends StatelessWidget {
+  final bool enabled;
+  final bool queued;
+  final Color color;
+  final Color disabledColor;
+  final Color disabledIconColor;
+  final VoidCallback onPressed;
+
+  const _SendButton({
+    required this.enabled,
+    required this.queued,
+    required this.color,
+    required this.disabledColor,
+    required this.disabledIconColor,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: queued ? AppStrings.queueTooltip : AppStrings.sendTooltip,
+      child: AnimatedScale(
+        scale: enabled ? 1 : 0.92,
+        duration: AppDurations.fast,
+        child: Material(
+          color: enabled ? color : disabledColor,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: enabled ? onPressed : null,
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: AnimatedSwitcher(
+                duration: AppDurations.fast,
+                transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+                child: Icon(
+                  queued ? Icons.schedule_send_rounded : Icons.send_rounded,
+                  key: ValueKey(queued),
+                  size: 20,
+                  color: enabled ? Colors.white : disabledIconColor,
+                ),
+              ),
             ),
           ),
-          const SizedBox(width: 6),
-          CircleAvatar(
-            backgroundColor: theme.colorScheme.primary,
-            child: IconButton(
-              icon: Icon(
-                isConnected ? Icons.send_rounded : Icons.outbox_rounded,
-                color: AppColors.white,
-                size: 18,
-              ),
-              onPressed: onSend,
-              tooltip: isConnected ? AppStrings.sendNowTooltip : AppStrings.queueMessageTooltip,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

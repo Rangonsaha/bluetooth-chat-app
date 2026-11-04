@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'core/app_colors.dart';
 import 'core/app_strings.dart';
 import 'core/background/bluetooth_monitor_service.dart';
 import 'core/notifications/notification_service.dart';
+import 'core/theme/app_theme.dart';
+import 'presentation/providers/settings_provider.dart';
 import 'presentation/screens/chat_list_screen.dart';
 import 'presentation/screens/chat_screen.dart';
 
@@ -14,6 +15,9 @@ void main() async {
 
   // Keep notifying on Bluetooth ON even when the app is closed (Android).
   await BluetoothMonitorService.instance.start();
+
+  // Load the saved theme before the first frame to avoid a light/dark flash.
+  await ThemeModeNotifier.preload();
 
   // Handle notification tap navigation directly to ChatScreen
   NotificationService.onNotificationClick = (deviceAddress, deviceName) {
@@ -39,21 +43,18 @@ void main() async {
   );
 }
 
-class BluetoothChatApp extends StatelessWidget {
+class BluetoothChatApp extends ConsumerWidget {
   const BluetoothChatApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return MaterialApp(
       navigatorKey: NotificationService.navigatorKey,
       debugShowCheckedModeBanner: false,
       title: AppStrings.appTitle,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: AppColors.seed,
-        ),
-        useMaterial3: true,
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
+      themeMode: ref.watch(themeModeProvider),
       home: const ChatListScreen(),
     );
   }

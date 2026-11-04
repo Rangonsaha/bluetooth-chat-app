@@ -1,8 +1,10 @@
-import 'package:bluetooth_chat_app/core/app_colors.dart';
 import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
+import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
+import 'package:bluetooth_chat_app/presentation/widgets/common/air_avatar.dart';
 import 'package:flutter/material.dart';
 
-/// Placeholder shown before any messages exist for this device.
+/// Shown before any messages exist with this device.
 class EmptyChatView extends StatelessWidget {
   final String deviceName;
   final bool isConnected;
@@ -11,26 +13,45 @@ class EmptyChatView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final air = context.air;
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            isConnected ? Icons.chat : Icons.outbox,
-            size: 64,
-            color: isConnected ? AppColors.infoMuted : AppColors.cautionMuted,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            isConnected ? AppStrings.connectedTo(deviceName) : AppStrings.chatWith(deviceName),
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            isConnected ? AppStrings.allMessagesEncrypted : AppStrings.typeMessagesInAdvance,
-            style: const TextStyle(color: AppColors.textHint, fontSize: 13),
-          ),
-        ],
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.xxxl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AirAvatar(name: deviceName, size: 80),
+            const SizedBox(height: AppSpacing.lg),
+            Text(deviceName, style: context.text.titleLarge, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              AppStrings.chatWith(deviceName),
+              style: context.text.bodyMedium?.copyWith(color: air.textSecondary),
+            ),
+            const SizedBox(height: AppSpacing.xl),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+              decoration: BoxDecoration(color: air.surfaceMuted, borderRadius: AppRadius.mdAll),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isConnected ? Icons.lock_rounded : Icons.schedule_send_rounded,
+                    size: 16,
+                    color: air.textSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Flexible(
+                    child: Text(
+                      isConnected ? AppStrings.emptyChatConnected : AppStrings.emptyChatOffline,
+                      style: context.text.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

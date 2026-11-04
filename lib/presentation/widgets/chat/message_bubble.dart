@@ -1,178 +1,207 @@
-import 'package:bluetooth_chat_app/core/app_colors.dart';
+import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
+import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
+import 'package:bluetooth_chat_app/presentation/utils/time_format.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 
+/// One chat bubble. Consecutive messages from the same sender are grouped:
+/// only the last one in a group gets the small "tail" corner.
 class MessageBubble extends StatelessWidget {
   final ChatMessage message;
+  final bool isFirstInGroup;
+  final bool isLastInGroup;
   final VoidCallback onLongPress;
 
   const MessageBubble({
     super.key,
     required this.message,
     required this.onLongPress,
+    this.isFirstInGroup = true,
+    this.isLastInGroup = true,
   });
-
-  static String _formatTimestamp(DateTime time) {
-    return DateFormat('h:mm a').format(time);
-  }
-
-  Widget _buildStatusIcon(MessageDeliveryStatus status) {
-    switch (status) {
-      case MessageDeliveryStatus.pending:
-        return const Icon(Icons.access_time_rounded, size: 12, color: AppColors.white70);
-      case MessageDeliveryStatus.sent:
-        return const Icon(Icons.check_rounded, size: 12, color: AppColors.white70);
-      case MessageDeliveryStatus.delivered:
-        return const Icon(Icons.done_all_rounded, size: 13, color: AppColors.white70);
-      case MessageDeliveryStatus.read:
-        return const Icon(Icons.done_all_rounded, size: 13, color: Colors.lightBlueAccent);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
-    final primary = Theme.of(context).colorScheme.primary;
+    final air = context.air;
     final isMe = message.isMe;
+    final hasReaction = message.reaction != null && message.reaction!.isNotEmpty;
+    final maxWidth = MediaQuery.sizeOf(context).width * 0.78;
 
-    final Color bubbleColor;
-    if (!isMe) {
-      bubbleColor = AppColors.neutralSurface;
-    } else if (message.isPending) {
-      bubbleColor = primary.withAlpha(180);
-    } else {
-      bubbleColor = primary;
-    }
+    final bg = isMe ? air.bubbleOutgoing : air.bubbleIncoming;
+    final fg = isMe ? air.bubbleOutgoingText : air.bubbleIncomingText;
+    final meta = isMe ? air.bubbleOutgoingMeta : air.bubbleIncomingMeta;
 
-    return Align(
-      alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onLongPress: onLongPress,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.75),
-              margin: const EdgeInsets.symmetric(vertical: 4),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: bubbleColor,
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(18),
-                  topRight: const Radius.circular(18),
-                  bottomLeft: Radius.circular(isMe ? 18 : 2),
-                  bottomRight: Radius.circular(isMe ? 2 : 18),
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Colors.black12,
-                    offset: Offset(0, 1),
-                    blurRadius: 2,
+    // Sender-side corners tighten where a bubble joins its neighbour in a group.
+    const r = Radius.circular(AppRadius.bubble);
+    const tight = Radius.circular(AppRadius.bubbleTail);
+    final senderTop = isFirstInGroup ? r : tight;
+    final senderBottom = isLastInGroup ? r : tight;
+    final effectiveRadius = BorderRadius.only(
+      topLeft: isMe ? r : senderTop,
+      bottomLeft: isMe ? r : senderBottom,
+      topRight: isMe ? senderTop : r,
+      bottomRight: isMe ? senderBottom : r,
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(
+        top: isFirstInGroup ? AppSpacing.sm : 2,
+        bottom: hasReaction ? AppSpacing.md + 2 : 0,
+        left: isMe ? 48 : 0,
+        right: isMe ? 0 : 48,
+      ),
+      child: Align(
+        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: GestureDetector(
+          onLongPress: onLongPress,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              AnimatedOpacity(
+                duration: AppDurations.normal,
+                opacity: message.isPending ? 0.72 : 1,
+                child: Container(
+                  constraints: BoxConstraints(maxWidth: maxWidth),
+                  padding: const EdgeInsets.fromLTRB(12, 8, 10, 6),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: effectiveRadius,
+                    border: isMe ? null : Border.all(color: air.border, width: 0.8),
                   ),
-                ],
-              ),
-              child: Column(
-                crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                children: [
-                  // Quoted Reply Preview
-                  if (message.replyToText != null && message.replyToText!.isNotEmpty)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withAlpha(25),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border(
-                          left: BorderSide(
-                            color: isMe ? Colors.white : primary,
-                            width: 3,
-                          ),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            message.replyToSender ?? 'Replying to',
-                            style: TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 11,
-                              color: isMe ? Colors.white : primary,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            message.replyToText!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isMe ? Colors.white70 : AppColors.textSecondary,
-                            ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-
-                  // Message Text
-                  Text(
-                    message.isDeleted ? 'This message was deleted' : message.text,
-                    style: TextStyle(
-                      color: message.isDeleted
-                          ? (isMe ? Colors.white70 : Colors.grey.shade600)
-                          : (isMe ? AppColors.white : AppColors.textPrimary),
-                      fontSize: 15,
-                      fontStyle: message.isDeleted ? FontStyle.italic : FontStyle.normal,
-                    ),
-                  ),
-
-                  const SizedBox(height: 4),
-
-                  // Timestamp & Status Icon
-                  Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
-                        _formatTimestamp(message.timestamp),
-                        style: TextStyle(
-                          color: isMe ? AppColors.white70 : AppColors.textHint,
-                          fontSize: 10,
-                        ),
-                      ),
-                      if (isMe) ...[
-                        const SizedBox(width: 4),
-                        _buildStatusIcon(message.status),
-                      ],
+                      if (!message.isDeleted && (message.replyToText?.isNotEmpty ?? false))
+                        _ReplyQuote(message: message, isMe: isMe),
+                      _TextWithMeta(message: message, fg: fg, meta: meta),
                     ],
-                  ),
-                ],
-              ),
-            ),
-
-            // Reaction Badge
-            if (message.reaction != null && message.reaction!.isNotEmpty)
-              Positioned(
-                bottom: -6,
-                right: isMe ? null : 8,
-                left: isMe ? 8 : null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade300, width: 1),
-                    boxShadow: const [
-                      BoxShadow(color: Colors.black12, blurRadius: 2, offset: Offset(0, 1)),
-                    ],
-                  ),
-                  child: Text(
-                    message.reaction!,
-                    style: const TextStyle(fontSize: 12),
                   ),
                 ),
               ),
-          ],
+              if (hasReaction)
+                Positioned(
+                  bottom: -14,
+                  right: isMe ? 10 : null,
+                  left: isMe ? null : 10,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: air.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: air.border),
+                    ),
+                    child: Text(message.reaction!, style: const TextStyle(fontSize: 13)),
+                  ),
+                ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Message text with time + status tucked into the bottom-right corner.
+class _TextWithMeta extends StatelessWidget {
+  final ChatMessage message;
+  final Color fg;
+  final Color meta;
+
+  const _TextWithMeta({required this.message, required this.fg, required this.meta});
+
+  @override
+  Widget build(BuildContext context) {
+    final deleted = message.isDeleted;
+    final metaRow = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(TimeFormat.message(message.timestamp), style: TextStyle(fontSize: 11, color: meta)),
+        if (message.isMe && !deleted) ...[
+          const SizedBox(width: 3),
+          _StatusIcon(status: message.status, color: meta),
+        ],
+      ],
+    );
+
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.end,
+      spacing: AppSpacing.sm,
+      runSpacing: 2,
+      children: [
+        Text(
+          deleted ? AppStrings.deletedMessage : message.text,
+          style: TextStyle(
+            fontSize: 15.5,
+            height: 1.3,
+            color: deleted ? meta : fg,
+            fontStyle: deleted ? FontStyle.italic : FontStyle.normal,
+          ),
+        ),
+        Padding(padding: const EdgeInsets.only(top: 4), child: metaRow),
+      ],
+    );
+  }
+}
+
+class _StatusIcon extends StatelessWidget {
+  final MessageDeliveryStatus status;
+  final Color color;
+  const _StatusIcon({required this.status, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final (IconData icon, Color c) = switch (status) {
+      MessageDeliveryStatus.pending => (Icons.schedule_rounded, color),
+      MessageDeliveryStatus.sent => (Icons.check_rounded, color),
+      MessageDeliveryStatus.delivered => (Icons.done_all_rounded, color),
+      MessageDeliveryStatus.read => (Icons.done_all_rounded, context.air.readReceipt),
+    };
+    return AnimatedSwitcher(
+      duration: AppDurations.normal,
+      child: Icon(icon, key: ValueKey(status), size: 14, color: c),
+    );
+  }
+}
+
+class _ReplyQuote extends StatelessWidget {
+  final ChatMessage message;
+  final bool isMe;
+  const _ReplyQuote({required this.message, required this.isMe});
+
+  @override
+  Widget build(BuildContext context) {
+    final air = context.air;
+    final accent = isMe ? Colors.white : context.colors.primary;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: isMe ? Colors.white.withValues(alpha: 0.16) : air.surfaceMuted,
+        borderRadius: AppRadius.smAll,
+        border: Border(left: BorderSide(color: accent, width: 3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message.replyToSender ?? AppStrings.reply,
+            style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: accent),
+          ),
+          const SizedBox(height: 1),
+          Text(
+            message.replyToText!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 13,
+              color: isMe ? air.bubbleOutgoingMeta : air.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }

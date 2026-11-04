@@ -3,61 +3,126 @@ class AppStrings {
   AppStrings._();
 
   // ---------- General ----------
-  static const String appTitle = 'Bluetooth Chat';
+  static const String appTitle = 'Air Chat';
+  static const String appTagline = 'Private messaging over Bluetooth. No internet needed.';
+  static const String appVersion = '1.0.0';
   static const String unknownDevice = 'Unknown Device';
   static const String connectedDevice = 'Connected Device';
   static const String thisDevice = 'This Device';
+  static const String addressHidden = 'Address hidden by Android';
 
-  // ---------- Device scan screen ----------
-  static const String scanDevicesTooltip = 'Scan Devices';
-  static String myDevice(String name) => 'My Device: $name';
-  static String address(String address) => 'Address: $address';
-  static const String addressProtected = 'Address: (Protected by Android Privacy)';
+  // ---------- Chat list ----------
+  static const String chats = 'Chats';
+  static const String searchHint = 'Search conversations';
+  static const String noConversations = 'No conversations yet';
+  static const String noConversationsBody =
+      'Find a nearby phone running Air Chat and start talking — no internet or SIM required.';
+  static const String findDevices = 'Find nearby devices';
+  static const String newChat = 'New chat';
+  static String noSearchResults(String q) => 'No chats match "$q"';
+  static const String devicesTooltip = 'Devices';
+  static const String settingsTooltip = 'Settings';
 
-  static const String bluetoothOff = 'Bluetooth is turned OFF.';
-  static const String turnOn = 'TURN ON';
-  static const String permissionRequired = 'Bluetooth permission required.';
-  static const String grant = 'GRANT';
-  static const String locationRequired = 'Location service must be ON for device scanning on Android.';
-  static const String enable = 'ENABLE';
+  // ---------- Bluetooth status ----------
+  static const String bluetoothOffTitle = 'Bluetooth is off';
+  static const String bluetoothOffBody = 'Turn it on to send and receive messages.';
+  static const String bluetoothReady = 'Bluetooth ready';
+  static const String bluetoothReadyBody = 'Waiting for a connection';
+  static String connectedTo(String name) => 'Connected to $name';
+  static const String connectedBody = 'Messages are end-to-end encrypted';
+  static const String turnOn = 'Turn on';
+  static const String connect = 'Connect';
 
-  static const String listeningForConnections = 'Listening for incoming chat connections';
-  static const String makeDiscoverable = 'MAKE DISCOVERABLE';
+  // ---------- Connection states ----------
+  static const String statusConnected = 'Connected';
+  static const String statusConnecting = 'Connecting…';
+  static const String statusReconnecting = 'Reconnecting…';
+  static const String statusDisconnected = 'Not connected';
+  static const String statusBluetoothOff = 'Bluetooth off';
 
-  static const String scanningForDevices = 'Scanning for Devices...';
-  static const String scanNearbyDevices = 'Scan Nearby Devices';
-
-  static const String pairedDevices = 'Paired Devices';
-  static String discoveredDevices(int count) => 'Discovered Devices ($count)';
-  static const String noDevicesFound = 'No Bluetooth devices found.\nTap "Scan Nearby Devices" to discover devices.';
+  // ---------- Devices screen ----------
+  static const String devices = 'Devices';
+  static const String thisPhone = 'This phone';
+  static const String scan = 'Scan';
+  static const String scanning = 'Scanning…';
+  static const String stop = 'Stop';
+  static const String scanNearbyDevices = 'Scan for nearby devices';
+  static const String scanHint = 'Make sure the other phone has Air Chat open.';
+  static const String scanningHint = 'Looking for phones nearby…';
+  static const String pairedDevices = 'Paired devices';
+  static const String nearbyDevices = 'Nearby devices';
+  static const String noNearbyDevices = 'No devices found yet';
+  static const String noNearbyDevicesBody =
+      'Tap Scan to search. The other phone must be discoverable.';
   static const String connectionFailed = 'Connection failed';
+  static const String pair = 'Pair';
+  static const String chat = 'Chat';
+  static const String paired = 'Paired';
 
-  static const String pairedSuffix = ' • Paired';
-  static const String pair = 'PAIR';
-  static const String openChatTooltip = 'Open Chat / Outbox';
+  static const String permissionRequired = 'Bluetooth permission needed';
+  static const String permissionBody = 'Air Chat needs permission to find and connect to nearby phones.';
+  static const String grant = 'Allow';
+  static const String locationRequired = 'Location is off';
+  static const String locationBody = 'Android requires Location to be on while scanning for devices.';
+  static const String enable = 'Turn on';
+
+  static const String beDiscoverable = 'Let others find you';
+  static const String beDiscoverableBody =
+      'Make this phone visible for 2 minutes so a new phone can find it.';
+  static const String makeDiscoverable = 'Make visible';
 
   // ---------- Chat screen ----------
-  static const String deviceDisconnectedSnack = 'Device disconnected. Outbox active: messages will auto-send on reconnect.';
-  static const String statusConnectedEncrypted = 'Connected • Encrypted';
-  static const String statusConnecting = 'Connecting...';
-  static const String statusWaitingForBluetooth = 'Waiting for Bluetooth...';
-  static const String disconnectTooltip = 'Disconnect';
-  static const String connectNowTooltip = 'Connect Now';
+  static const String offlineBanner = 'Not connected. Messages will send automatically when you reconnect.';
+  static const String encryptedNotice = 'Messages are end-to-end encrypted (AES-256)';
+  static String chatWith(String name) => 'Say hi to $name';
+  static const String emptyChatConnected = 'You\'re connected. Messages are end-to-end encrypted.';
+  static const String emptyChatOffline = 'You can write now — messages send automatically when connected.';
+  static const String messageHint = 'Message';
+  static const String sendTooltip = 'Send';
+  static const String queueTooltip = 'Send when connected';
+  static const String emojiTooltip = 'Emoji';
+  static const String moreTooltip = 'More options';
+  static const String disconnect = 'Disconnect';
+  static const String connectNow = 'Connect';
+  static const String viewDevices = 'Devices';
+  static const String deletedMessage = 'This message was deleted';
+  static const String yourself = 'Yourself';
+  static String replyingTo(String name) => 'Replying to $name';
+  static String isTyping(String name) => '$name is typing';
+  static const String today = 'Today';
+  static const String yesterday = 'Yesterday';
+  static const String reply = 'Reply';
+  static const String copy = 'Copy';
+  static const String copied = 'Message copied';
+  static const String deleteForMe = 'Delete for me';
+  static const String deleteForEveryone = 'Delete for everyone';
+  static const String quickEmojis = 'Emoji';
 
-  static const String offlineBanner = 'Device is currently offline. You can compose messages now — they will auto-send when Bluetooth turns on.';
-  static const String encryptedBanner = 'Messages in this chat are End-to-End Encrypted (AES-256)';
-
-  static String connectedTo(String name) => 'Connected to $name!';
-  static String chatWith(String name) => 'Chat with $name';
-  static const String allMessagesEncrypted = 'All messages are end-to-end encrypted.';
-  static const String typeMessagesInAdvance = 'Type messages in advance to deliver automatically.';
-
-  static const String queued = 'Queued';
-  static const String am = 'AM';
-  static const String pm = 'PM';
-
-  static const String hintEncryptedMessage = 'Type an encrypted message...';
-  static const String hintAdvanceMessage = 'Compose advance message...';
-  static const String sendNowTooltip = 'Send Now';
-  static const String queueMessageTooltip = 'Queue Message';
+  // ---------- Settings ----------
+  static const String settings = 'Settings';
+  static const String appearance = 'Appearance';
+  static const String theme = 'Theme';
+  static const String themeSystem = 'System';
+  static const String themeLight = 'Light';
+  static const String themeDark = 'Dark';
+  static const String bluetooth = 'Bluetooth';
+  static const String bluetoothStatus = 'Bluetooth';
+  static const String on = 'On';
+  static const String off = 'Off';
+  static const String visibility = 'Visibility';
+  static const String visibilityBody = 'Make this phone discoverable for 2 minutes';
+  static const String manageDevices = 'Paired & nearby devices';
+  static const String notifications = 'Notifications';
+  static const String notificationsBody = 'Manage alerts in Android settings';
+  static const String permissions = 'App permissions';
+  static const String permissionsBody = 'Bluetooth, location and notification access';
+  static const String privacy = 'Privacy & security';
+  static const String encryption = 'End-to-end encryption';
+  static const String encryptionBody = 'Every message is encrypted with AES-256 before it leaves your phone.';
+  static const String localStorage = 'Stored on this device';
+  static const String localStorageBody = 'Chats are saved only on your phone. No servers, no cloud.';
+  static const String about = 'About';
+  static const String version = 'Version';
+  static const String aboutBody = 'Offline, peer-to-peer messaging over Bluetooth.';
+  static const String visibilityRequested = 'Visibility requested — confirm on the system prompt.';
 }
