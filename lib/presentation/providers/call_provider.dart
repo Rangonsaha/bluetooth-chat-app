@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:typed_data';
-
 import 'package:bluetooth_chat_app/core/app_strings.dart';
 import 'package:bluetooth_chat_app/core/call/call_audio_engine.dart';
+export 'package:bluetooth_chat_app/core/enums.dart';
 import 'package:bluetooth_chat_app/core/notifications/notification_service.dart';
 import 'package:bluetooth_chat_app/core/protocol/audio_frame_codec.dart';
 import 'package:bluetooth_chat_app/core/protocol/bluetooth_protocol.dart';
@@ -13,25 +13,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:record/record.dart';
 
 final callProvider = NotifierProvider<CallNotifier, CallState>(CallNotifier.new);
-
-enum CallPhase {
-  idle,
-
-  /// Opening the Bluetooth link before the offer can be sent.
-  connecting,
-
-  /// Offer sent, waiting for the peer to answer.
-  outgoing,
-
-  /// Peer is calling us.
-  incoming,
-  active,
-
-  /// Briefly shown ("Call ended") before returning to [idle].
-  ended,
-}
-
-enum CallEndReason { hungUp, cancelled, declined, busy, noAnswer, missed, connectionLost, micUnavailable, failed }
 
 class CallState {
   final CallPhase phase;
@@ -170,9 +151,7 @@ class CallNotifier extends Notifier<CallState> {
       }
     }
 
-    _log("startCall peer=$peer linked=$linked id=$callId");
     final sent = await _bluetooth.sendCallSignal(FrameType.callOffer, {'callId': callId});
-    _log("offer sent=$sent");
     if (!_isCurrent(callId)) return null;
     if (!sent) {
       _finish(CallEndReason.failed, notifyPeer: false);
@@ -199,7 +178,6 @@ class CallNotifier extends Notifier<CallState> {
     if (!_isCurrent(s.callId)) return;
 
     final sent = await _bluetooth.sendCallSignal(FrameType.callAccept, {'callId': s.callId});
-    _log("accept sent=$sent");
     if (!_isCurrent(s.callId)) return;
     if (!sent) {
       _finish(CallEndReason.connectionLost, notifyPeer: false);
@@ -254,10 +232,7 @@ class CallNotifier extends Notifier<CallState> {
     final callId = frame.payload['callId'] as String?;
     if (callId == null || callId.isEmpty) return;
     final s = state;
-    // Call ids are unique per call; matching on them alone avoids false
-    // mismatches from address formatting differences between the two sides.
     final isThisCall = s.isOngoing && s.callId == callId;
-    _log("signal ${frame.type.name} id=$callId mine=${s.callId} phase=${s.phase.name} match=$isThisCall");
 
     switch (frame.type) {
       case FrameType.callOffer:
@@ -290,13 +265,9 @@ class CallNotifier extends Notifier<CallState> {
     final key = _key.isNotEmpty ? _key : _bluetooth.encryptionKey;
     final frame = AudioFrameCodec.decode(line, key);
     if (frame == null || frame.callId != s.callId) {
-      _log('audio rx rejected (decoded=${frame != null})');
       return;
     }
-    if (++_received % 50 == 1) _log('audio rx=$_received');
     if (s.phase == CallPhase.outgoing) {
-      // The peer is already talking: they answered even if their accept
-      // frame got lost or delayed. Treat this as the accept.
       _beginAudio();
       return;
     }
@@ -317,12 +288,10 @@ class CallNotifier extends Notifier<CallState> {
       isOutgoing: false,
     );
     _engine.startRingtone();
-    // Slightly longer than the caller's own timeout, which normally ends it first.
     _ringTimer = Timer(_ringTimeout + const Duration(seconds: 5), () {
       _finish(CallEndReason.missed, notifyPeer: false);
     });
 
-    // The call screen opens in-app; also alert if the app isn't in front.
     if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       NotificationService.instance.showMessageNotification(
         senderName: senderName,
@@ -334,19 +303,14 @@ class CallNotifier extends Notifier<CallState> {
   Future<void> _beginAudio() async {
     final callId = state.callId;
     if (!_isCurrent(callId) || state.phase == CallPhase.active) return;
-    // Switch to active right away (both sides' timers start together);
-    // nothing awaited before this can hold the UI on "Calling…/Incoming".
     _ringTimer?.cancel();
     _key = _bluetooth.encryptionKey;
     _seq = 0;
     _inFlight = 0;
-    _dropped = 0;
-    _received = 0;
     state = state.copyWith(phase: CallPhase.active, connectedAt: DateTime.now());
     _engine.stopTones();
 
     final started = await _engine.start();
-    _log("engine.start -> $started");
     if (!_isCurrent(callId)) {
       await _engine.stop();
       return;
@@ -363,24 +327,16 @@ class CallNotifier extends Notifier<CallState> {
     final s = state;
     if (s.phase != CallPhase.active || s.callId == null) return;
     if (_inFlight >= _maxInFlight) {
-      _dropped++;
       return;
     }
     final line = AudioFrameCodec.encode(AudioFrame(callId: s.callId!, seq: _seq++, data: data), _key);
-    if (_seq % 50 == 1) _log('audio tx=$_seq dropped=$_dropped rx=$_received inFlight=$_inFlight');
     _inFlight++;
-    _bluetooth.sendRawLine(line).catchError((Object e) => _log('audio send error: $e')).whenComplete(() => _inFlight--);
+    _bluetooth.sendRawLine(line).catchError((Object _) {}).whenComplete(() => _inFlight--);
   }
-
-  int _dropped = 0;
-  int _received = 0;
-
-  void _log(String message) => debugPrint('[call] $message');
 
   void _finish(CallEndReason reason, {required bool notifyPeer}) {
     final s = state;
     if (!s.isOngoing) return;
-    _log('finish ${reason.name} notifyPeer=$notifyPeer phase=${s.phase.name}');
     if (notifyPeer) {
       _bluetooth.sendCallSignal(FrameType.callEnd, {'callId': s.callId});
     }
@@ -441,14 +397,12 @@ class CallNotifier extends Notifier<CallState> {
     } else {
       text = reason == CallEndReason.declined ? AppStrings.callLogDeclined : AppStrings.callLogMissed;
     }
-    _bluetooth
-        .logCall(
+    _bluetooth.logCall(
           id: 'call_${s.callId}',
           peerAddress: s.peerAddress,
           peerName: s.peerName,
           text: text,
           isOutgoing: s.isOutgoing,
-        )
-        .catchError((Object _) {});
+        ).catchError((Object _) {});
   }
 }

@@ -1,5 +1,4 @@
 import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
@@ -20,8 +19,7 @@ class CallAudioEngine {
   Stream<Uint8List>? _frames;
 
   /// Microphone frames while [start]ed and not muted.
-  Stream<Uint8List> get frames =>
-      _frames ??= _events.receiveBroadcastStream().map((e) => e as Uint8List);
+  Stream<Uint8List> get frames => _frames ??= _events.receiveBroadcastStream().map((e) => e as Uint8List);
 
   /// Opens mic + speaker. Returns false if the microphone is unavailable.
   Future<bool> start() => _invoke<bool>('start').then((v) => v ?? false);
@@ -50,7 +48,6 @@ class CallAudioEngine {
     try {
       return await _channel.invokeMethod<T>(method, args);
     } catch (e) {
-      debugPrint('CallAudioEngine.$method failed: $e');
       return null;
     }
   }

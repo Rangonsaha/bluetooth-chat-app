@@ -1,25 +1,7 @@
 import 'dart:convert';
 import 'package:bluetooth_chat_app/core/encryption/encryption_service.dart';
-
-enum FrameType {
-  chat,
-  ack,
-  readAck,
-  typing,
-  reaction,
-  delete,
-  /// Announces an attachment: id, name, size, kind, chunk count. The bytes
-  /// follow as `EFC:` chunk lines (see FileChunkCodec), then [fileEnd].
-  file,
-  fileEnd,
-  /// Voice call signalling. Payload carries `callId`; audio itself flows as
-  /// `EAC:` lines (see AudioFrameCodec) while the call is active.
-  callOffer,
-  callAccept,
-  callReject,
-  callEnd,
-  unknown,
-}
+import 'package:bluetooth_chat_app/core/enums.dart';
+export 'package:bluetooth_chat_app/core/enums.dart';
 
 class BluetoothFrame {
   final FrameType type;

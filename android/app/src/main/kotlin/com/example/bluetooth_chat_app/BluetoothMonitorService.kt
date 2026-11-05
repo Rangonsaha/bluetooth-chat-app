@@ -16,7 +16,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.util.Log
 import org.json.JSONObject
 
 /**
@@ -31,8 +30,6 @@ import org.json.JSONObject
 class BluetoothMonitorService : Service() {
 
     companion object {
-        private const val TAG = "BluetoothMonitor"
-
         // Shares channels + ids with the Dart NotificationService so behaviour is identical.
         private const val BT_STATUS_CHANNEL_ID = "bluetooth_status_channel"
         private const val BT_STATUS_CHANNEL_NAME = "Bluetooth Status"
@@ -76,8 +73,7 @@ class BluetoothMonitorService : Service() {
                 } else {
                     context.startService(intent)
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Unable to start monitor service", e)
+            } catch (_: Exception) {
             }
         }
 
@@ -277,8 +273,7 @@ class BluetoothMonitorService : Service() {
                 startForeground(MONITOR_NOTIFICATION_ID, notification)
             }
             true
-        } catch (e: Exception) {
-            Log.w(TAG, "startForeground failed", e)
+        } catch (_: Exception) {
             false
         }
     }
@@ -314,8 +309,7 @@ class BluetoothMonitorService : Service() {
     private fun notify(id: Int, notification: Notification) {
         try {
             notificationManager().notify(id, notification)
-        } catch (e: SecurityException) {
-            Log.w(TAG, "Notification permission missing", e)
+        } catch (_: SecurityException) {
         }
     }
 

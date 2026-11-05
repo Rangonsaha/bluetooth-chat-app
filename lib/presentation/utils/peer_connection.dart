@@ -1,10 +1,9 @@
 import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/enums.dart';
+export 'package:bluetooth_chat_app/core/enums.dart';
 import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/presentation/providers/bluetooth_provider.dart';
 import 'package:flutter/material.dart';
-
-/// Visual connection state of one peer, derived only from live provider state.
-enum PeerConnection { connected, connecting, reconnecting, disconnected, bluetoothOff }
 
 bool _sameAddress(String? a, String? b) =>
     a != null && b != null && a.trim().toUpperCase() == b.trim().toUpperCase();

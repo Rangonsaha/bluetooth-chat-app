@@ -31,9 +31,8 @@ class BluetoothMonitorService {
     _channel.setMethodCallHandler(_handleNativeCall);
     try {
       _isRunning = await _channel.invokeMethod<bool>('start') ?? false;
-    } catch (e) {
+    } catch (_) {
       _isRunning = false;
-      debugPrint('Error starting Bluetooth monitor: $e');
     }
   }
 
@@ -42,8 +41,7 @@ class BluetoothMonitorService {
     if (!isSupported) return;
     try {
       await _channel.invokeMethod<bool>('stop');
-    } catch (e) {
-      debugPrint('Error stopping Bluetooth monitor: $e');
+    } catch (_) {
     } finally {
       _isRunning = false;
     }
@@ -54,9 +52,7 @@ class BluetoothMonitorService {
     if (!isSupported) return;
     try {
       await _channel.invokeMethod<bool>('setPassphrase', {'passphrase': passphrase});
-    } catch (e) {
-      debugPrint('Error saving passphrase for background monitor: $e');
-    }
+    } catch (_) {}
   }
 
   /// Returns (and clears) messages received while the app was closed.
@@ -65,8 +61,7 @@ class BluetoothMonitorService {
     try {
       final result = await _channel.invokeListMethod<Map<dynamic, dynamic>>('consumeBackgroundMessages');
       return (result ?? const []).map(BackgroundMessage.fromMap).toList();
-    } catch (e) {
-      debugPrint('Error loading background messages: $e');
+    } catch (_) {
       return const [];
     }
   }
@@ -79,9 +74,7 @@ class BluetoothMonitorService {
       if (data != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) => _openChat(data));
       }
-    } catch (e) {
-      debugPrint('Error checking launch chat: $e');
-    }
+    } catch (_) {}
   }
 
   Future<dynamic> _handleNativeCall(MethodCall call) async {

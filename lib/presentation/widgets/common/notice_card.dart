@@ -1,8 +1,8 @@
+import 'package:bluetooth_chat_app/core/enums.dart';
+export 'package:bluetooth_chat_app/core/enums.dart';
 import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
 import 'package:flutter/material.dart';
-
-enum NoticeTone { info, success, warning, danger }
 
 /// Rounded inline card with icon, title, body and an optional action.
 /// Used for Bluetooth-off, permission, location and similar states.

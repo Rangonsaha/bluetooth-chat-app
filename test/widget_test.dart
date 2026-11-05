@@ -2,7 +2,6 @@ import 'package:bluetooth_chat_app/core/app_strings.dart';
 import 'package:bluetooth_chat_app/core/theme/app_theme.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
 import 'package:bluetooth_chat_app/domain/entities/conversation.dart';
-import 'package:bluetooth_chat_app/presentation/utils/peer_connection.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat/message_bubble.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat/message_input_bar.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat_list/conversation_tile.dart';

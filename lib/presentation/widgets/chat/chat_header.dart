@@ -6,8 +6,6 @@ import 'package:bluetooth_chat_app/presentation/widgets/common/air_avatar.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/common/status_dot.dart';
 import 'package:flutter/material.dart';
 
-enum _ChatMenu { connect, disconnect, devices }
-
 /// Chat app bar: back, avatar, name, live connection status and a more menu.
 class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   final String name;
@@ -103,33 +101,33 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
             color: Theme.of(context).colorScheme.primary,
             onPressed: onCall,
           ),
-        PopupMenuButton<_ChatMenu>(
+        PopupMenuButton<ChatMenu>(
           tooltip: AppStrings.moreTooltip,
           icon: const Icon(Icons.more_vert_rounded),
           onSelected: (item) {
             switch (item) {
-              case _ChatMenu.connect:
+              case ChatMenu.connect:
                 onConnect?.call();
-              case _ChatMenu.disconnect:
+              case ChatMenu.disconnect:
                 onDisconnect();
-              case _ChatMenu.devices:
+              case ChatMenu.devices:
                 onOpenDevices();
             }
           },
           itemBuilder: (context) => [
             if (connection == PeerConnection.connected)
               const PopupMenuItem(
-                value: _ChatMenu.disconnect,
+                value: ChatMenu.disconnect,
                 child: _MenuRow(icon: Icons.link_off_rounded, label: AppStrings.disconnect),
               )
             else
               PopupMenuItem(
-                value: _ChatMenu.connect,
+                value: ChatMenu.connect,
                 enabled: onConnect != null,
                 child: const _MenuRow(icon: Icons.bluetooth_connected_rounded, label: AppStrings.connectNow),
               ),
             const PopupMenuItem(
-              value: _ChatMenu.devices,
+              value: ChatMenu.devices,
               child: _MenuRow(icon: Icons.devices_other_rounded, label: AppStrings.viewDevices),
             ),
           ],

@@ -91,9 +91,7 @@ class NotificationService {
           });
         }
       }
-    } catch (e) {
-      debugPrint('Error checking launch notification: $e');
-    }
+    } catch (_) {}
   }
 
   void _handlePayload(String payload) {
@@ -105,9 +103,7 @@ class NotificationService {
       if (address != null && address.isNotEmpty) {
         onNotificationClick?.call(address, name);
       }
-    } catch (e) {
-      debugPrint('Error handling notification payload: $e');
-    }
+    } catch (_) {}
   }
 
   /// Requests notification permissions for Android 13+ and iOS.
@@ -128,9 +124,7 @@ class NotificationService {
         );
         return granted ?? false;
       }
-    } catch (e) {
-      debugPrint('Error requesting notification permissions: $e');
-    }
+    } catch (_) {}
     return false;
   }
 
@@ -171,9 +165,7 @@ class NotificationService {
         body: body,
         notificationDetails: details,
       );
-    } catch (e) {
-      debugPrint('Error showing bluetooth notification: $e');
-    }
+    } catch (_) {}
   }
 
   /// Displays a notification when an incoming chat message is received.
@@ -226,8 +218,6 @@ class NotificationService {
         notificationDetails: details,
         payload: payload,
       );
-    } catch (e) {
-      debugPrint('Error showing message notification: $e');
-    }
+    } catch (_) {}
   }
 }

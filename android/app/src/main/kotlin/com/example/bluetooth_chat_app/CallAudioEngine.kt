@@ -23,7 +23,6 @@ import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.util.Log
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -44,7 +43,6 @@ import java.util.concurrent.TimeUnit
 class CallAudioEngine(private val context: Context, messenger: BinaryMessenger) {
 
     companion object {
-        private const val TAG = "CallAudioEngine"
         private const val METHOD_CHANNEL = "bluetooth_chat_app/call_audio"
         private const val EVENT_CHANNEL = "bluetooth_chat_app/call_audio_frames"
 
@@ -161,12 +159,10 @@ class CallAudioEngine(private val context: Context, messenger: BinaryMessenger) 
                 AudioFormat.ENCODING_PCM_16BIT,
                 maxOf(minRec, FRAME_SAMPLES * 2 * 4),
             )
-        } catch (e: Exception) {
-            Log.w(TAG, "AudioRecord init failed", e)
+        } catch (_: Exception) {
             null
         }
         if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
-            Log.w(TAG, "AudioRecord not initialized")
             rec?.release()
             return false
         }
@@ -206,7 +202,6 @@ class CallAudioEngine(private val context: Context, messenger: BinaryMessenger) 
             priority = Thread.MAX_PRIORITY
             start()
         }
-        Log.i(TAG, "call audio started (sampleRate=$SAMPLE_RATE, rec=$minRec, play=$minPlay)")
         playbackThread = Thread(::playbackLoop, "CallPlayback").apply {
             priority = Thread.MAX_PRIORITY
             start()
@@ -299,8 +294,7 @@ class CallAudioEngine(private val context: Context, messenger: BinaryMessenger) 
             if (AutomaticGainControl.isAvailable()) {
                 AutomaticGainControl.create(sessionId)?.also { it.enabled = true; effects.add(it) }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Audio effects unavailable", e)
+        } catch (_: Exception) {
         }
     }
 
@@ -396,8 +390,7 @@ class CallAudioEngine(private val context: Context, messenger: BinaryMessenger) 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) it.isLooping = true
                 it.play()
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Ringtone failed", e)
+        } catch (_: Exception) {
         }
         vibrator()?.let { v ->
             val pattern = longArrayOf(0, 800, 1200)
@@ -416,8 +409,7 @@ class CallAudioEngine(private val context: Context, messenger: BinaryMessenger) 
             toneGenerator = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 70).also {
                 it.startTone(ToneGenerator.TONE_SUP_RINGTONE)
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "Ringback failed", e)
+        } catch (_: Exception) {
         }
     }
 

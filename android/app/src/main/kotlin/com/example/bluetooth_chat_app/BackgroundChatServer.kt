@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
-import android.util.Log
 import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStreamReader
@@ -22,7 +21,6 @@ class BackgroundChatServer(
     private val onMessage: (address: String, name: String, rawLine: String) -> Unit,
 ) {
     companion object {
-        private const val TAG = "BackgroundChatServer"
         private const val SERVICE_NAME = "BluetoothChatApp"
         private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
         private const val RETRY_DELAY_MS = 3000L
@@ -83,8 +81,7 @@ class BackgroundChatServer(
     } catch (_: Exception) {
         try {
             adapter.listenUsingInsecureRfcommWithServiceRecord(SERVICE_NAME, SPP_UUID)
-        } catch (e: Exception) {
-            Log.w(TAG, "Unable to open server socket", e)
+        } catch (_: Exception) {
             null
         }
     }

@@ -1,25 +1,5 @@
-enum MessageDeliveryStatus {
-  pending,
-  sent,
-  delivered,
-  read,
-}
-
-/// What a message carries besides text.
-enum AttachmentKind {
-  image,
-  video,
-  audio,
-  document;
-
-  static AttachmentKind? fromName(String? name) {
-    if (name == null) return null;
-    for (final k in values) {
-      if (k.name == name) return k;
-    }
-    return null;
-  }
-}
+import 'package:bluetooth_chat_app/core/enums.dart';
+export 'package:bluetooth_chat_app/core/enums.dart';
 
 class ChatMessage {
   final String id;

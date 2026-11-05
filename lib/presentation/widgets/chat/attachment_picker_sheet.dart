@@ -1,10 +1,10 @@
 import 'dart:io';
 
 import 'package:bluetooth_chat_app/core/app_strings.dart';
+import 'package:bluetooth_chat_app/core/enums.dart';
 import 'package:bluetooth_chat_app/core/files/attachment_store.dart';
 import 'package:bluetooth_chat_app/core/theme/air_colors.dart';
 import 'package:bluetooth_chat_app/core/theme/app_spacing.dart';
-import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -41,8 +41,6 @@ class PickedAttachment {
     );
   }
 }
-
-enum AttachmentSource { gallery, camera, video, document }
 
 /// Pickers behind the composer buttons. All return an empty list if cancelled.
 class AttachmentPicker {
