@@ -12,6 +12,12 @@ enum FrameType {
   /// follow as `EFC:` chunk lines (see FileChunkCodec), then [fileEnd].
   file,
   fileEnd,
+  /// Voice call signalling. Payload carries `callId`; audio itself flows as
+  /// `EAC:` lines (see AudioFrameCodec) while the call is active.
+  callOffer,
+  callAccept,
+  callReject,
+  callEnd,
   unknown,
 }
 

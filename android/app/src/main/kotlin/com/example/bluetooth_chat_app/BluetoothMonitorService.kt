@@ -192,6 +192,8 @@ class BluetoothMonitorService : Service() {
         // Encrypted file chunks (see FileChunkCodec on the Dart side). Files can
         // only be received while the app is open, so drop them silently here.
         if (rawLine.startsWith("EFC:")) return
+        // Live call audio (see AudioFrameCodec): meaningless without the app open.
+        if (rawLine.startsWith("EAC:")) return
 
         val key = ChatCrypto.deriveKey(passphrase(this))
         val decrypted = ChatCrypto.decrypt(rawLine, key) ?: getString(R.string.bg_message_undecryptable)
@@ -235,6 +237,9 @@ class BluetoothMonitorService : Service() {
         } else if (frameType == "file") {
             // Not stored: the bytes can't be received in the background.
             showMessageNotification(address, senderDisplayName, displayText)
+        } else if (frameType == "callOffer") {
+            // Calls need the app open; let the user know someone tried to call.
+            showMessageNotification(address, senderDisplayName, "📞 Missed voice call · open Air Chat to call back")
         }
     }
 

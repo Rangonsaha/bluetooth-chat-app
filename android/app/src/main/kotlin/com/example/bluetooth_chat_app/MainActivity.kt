@@ -12,9 +12,13 @@ class MainActivity : FlutterActivity() {
     }
 
     private var monitorChannel: MethodChannel? = null
+    private var callAudio: CallAudioEngine? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Voice calls: real-time audio capture / playback for the call screen.
+        callAudio = CallAudioEngine(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
 
         // Flutter UI is alive: its own Bluetooth server takes over from the background one.
         BluetoothMonitorService.setAppUiActive(true)
@@ -50,6 +54,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         monitorChannel?.setMethodCallHandler(null)
         monitorChannel = null
+        callAudio?.dispose()
+        callAudio = null
         // Flutter UI is gone: let the background service receive messages again.
         BluetoothMonitorService.setAppUiActive(false)
         super.cleanUpFlutterEngine(flutterEngine)

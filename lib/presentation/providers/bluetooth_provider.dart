@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:bluetooth_chat_app/core/files/attachment_store.dart';
+import 'package:bluetooth_chat_app/core/protocol/audio_frame_codec.dart';
 import 'package:bluetooth_chat_app/core/protocol/file_chunk_codec.dart';
 import 'package:bluetooth_chat_app/core/background/bluetooth_monitor_service.dart';
 import 'package:bluetooth_chat_app/core/encryption/encryption_service.dart';
@@ -26,6 +27,14 @@ final notificationServiceProvider = Provider<NotificationService>(
 );
 
 const Object _undefined = Object();
+
+/// A call signalling frame received from [peerAddress].
+class CallSignalEvent {
+  final BluetoothFrame frame;
+  final String peerAddress;
+  final String senderName;
+  const CallSignalEvent(this.frame, this.peerAddress, this.senderName);
+}
 
 class BluetoothState {
   final bool isScanning;
@@ -148,6 +157,14 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
   final Map<String, String> _incomingTransferPeers = {};
   final Set<String> _outgoingTransfers = {};
 
+  /// Voice call traffic, consumed by CallNotifier. Streams (not ref.read)
+  /// because CallNotifier depends on this provider; reading it back from here
+  /// is a circular dependency in Riverpod.
+  final StreamController<CallSignalEvent> _callSignals = StreamController.broadcast(sync: true);
+  final StreamController<String> _callAudioLines = StreamController.broadcast(sync: true);
+  Stream<CallSignalEvent> get callSignals => _callSignals.stream;
+  Stream<String> get callAudioLines => _callAudioLines.stream;
+
   @override
   BluetoothState build() {
     final bluetooth = FlutterClassicBluetooth();
@@ -158,6 +175,8 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     _initialize();
 
     ref.onDispose(() {
+      _callSignals.close();
+      _callAudioLines.close();
       _scanTimer?.cancel();
       _autoSyncTimer?.cancel();
       for (final timer in _typingTimers.values) {
@@ -227,8 +246,24 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
 
   void _listenToStreams() {
     _messageSubscription = repository.messages.listen((rawText) {
+      // Live call audio is latency-critical: skip the serialized queue.
+      if (AudioFrameCodec.isAudioLine(rawText)) {
+        _callAudioLines.add(rawText);
+        return;
+      }
+      BluetoothFrame? parsed;
+      if (!FileChunkCodec.isChunkLine(rawText)) {
+        parsed = BluetoothFrame.parse(rawText, EncryptionService.deriveKey(state.chatPassphrase));
+        if (parsed == null) return;
+        // Call signalling must not wait behind DB work / file chunks either.
+        if (_isCallFrame(parsed.type)) {
+          _handleRawLine(rawText, parsed).catchError((Object _) {});
+          return;
+        }
+      }
+      final frame = parsed;
       // Serialize: a file's chunks must be handled after its `file` frame.
-      _incomingQueue = _incomingQueue.then((_) => _handleRawLine(rawText)).catchError((Object _) {});
+      _incomingQueue = _incomingQueue.then((_) => _handleRawLine(rawText, frame)).catchError((Object _) {});
     });
 
     _connectionSubscription = repository.connectionStateStream.listen((status) async {
@@ -289,7 +324,14 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     });
   }
 
-  Future<void> _handleRawLine(String rawText) async {
+  static bool _isCallFrame(FrameType type) =>
+      type == FrameType.callOffer ||
+      type == FrameType.callAccept ||
+      type == FrameType.callReject ||
+      type == FrameType.callEnd;
+
+  /// [parsed] is the already-decoded frame, when the listener decoded it.
+  Future<void> _handleRawLine(String rawText, [BluetoothFrame? parsed]) async {
       final key = EncryptionService.deriveKey(state.chatPassphrase);
 
       if (FileChunkCodec.isChunkLine(rawText)) {
@@ -297,7 +339,7 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
         return;
       }
 
-      final frame = BluetoothFrame.parse(rawText, key);
+      final frame = parsed ?? BluetoothFrame.parse(rawText, key);
       if (frame == null) return;
 
       final peerDevice = state.connectedDevice;
@@ -338,6 +380,12 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
           break;
         case FrameType.fileEnd:
           await _handleIncomingFileEnd(frame, peerAddress, senderName);
+          break;
+        case FrameType.callOffer:
+        case FrameType.callAccept:
+        case FrameType.callReject:
+        case FrameType.callEnd:
+          _callSignals.add(CallSignalEvent(frame, peerAddress, senderName));
           break;
         case FrameType.unknown:
           break;
@@ -870,6 +918,66 @@ class BluetoothNotifier extends Notifier<BluetoothState> {
     if (peerAddress != null) {
       await loadMessagesForDevice(peerAddress);
     }
+    await loadConversations();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Voice calls (state lives in CallNotifier; these are its transport hooks)
+  // ---------------------------------------------------------------------------
+
+  bool isConnectedTo(String address) =>
+      state.isConnected && state.connectedDevice?.address.trim().toUpperCase() == address.trim().toUpperCase();
+
+  /// Sends a call signalling frame. Returns false if it couldn't be written.
+  Future<bool> sendCallSignal(FrameType type, Map<String, dynamic> payload) async {
+    final key = EncryptionService.deriveKey(state.chatPassphrase);
+    final frame = BluetoothFrame(
+      type: type,
+      senderAddress: state.localAdapterAddress ?? '',
+      senderName: state.localAdapterName ?? 'Me',
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+      payload: payload,
+    );
+    try {
+      await repository.sendMessage(BluetoothFrame.encode(frame, key));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Writes an already-encoded line (call audio).
+  Future<void> sendRawLine(String line) => repository.sendMessage(line);
+
+  /// Current key for encoding call audio.
+  List<int> get encryptionKey => EncryptionService.deriveKey(state.chatPassphrase);
+
+  /// Adds a local-only call entry ("Voice call · 2:31", "Missed voice call")
+  /// to the conversation. Never sent: its status is not pending.
+  Future<void> logCall({
+    required String id,
+    required String peerAddress,
+    required String peerName,
+    required String text,
+    required bool isOutgoing,
+  }) async {
+    final address = peerAddress.trim().toUpperCase();
+    await ChatDatabase.instance.saveMessage(
+      ChatMessage(
+        id: id,
+        conversationAddress: address,
+        text: text,
+        isMe: isOutgoing,
+        timestamp: DateTime.now(),
+        status: MessageDeliveryStatus.read,
+      ),
+      senderName: peerName,
+    );
+    // Incoming entries (e.g. missed calls) count as unread unless the chat is open.
+    if (state.activeChatAddress == address) {
+      await ChatDatabase.instance.clearUnreadCount(address);
+    }
+    await loadMessagesForDevice(address);
     await loadConversations();
   }
 

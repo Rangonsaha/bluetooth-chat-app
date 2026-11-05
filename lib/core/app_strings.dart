@@ -122,6 +122,40 @@ class AppStrings {
   static const String recordFailed = 'Could not start recording';
   static const String voiceTooShort = 'Too short — tap the mic and speak a bit longer.';
 
+  // ---------- Voice calls ----------
+  static const String callTooltip = 'Voice call';
+  static const String callConnecting = 'Connecting…';
+  static const String callCalling = 'Calling…';
+  static const String callIncoming = 'Incoming voice call';
+  static const String callEnded = 'Call ended';
+  static const String callEncrypted = 'End-to-end encrypted';
+  static const String callMute = 'Mute';
+  static const String callUnmute = 'Unmute';
+  static const String callSpeaker = 'Speaker';
+  static const String callEnd = 'End';
+  static const String callAccept = 'Accept';
+  static const String callDecline = 'Decline';
+  static const String callReturn = 'Tap to return to call';
+  static const String callIncomingNotification = '📞 Incoming voice call';
+  static const String callUnsupported = 'Voice calls are only available on Android.';
+  static const String callAlreadyActive = 'You are already in a call.';
+  static const String callMicPermission = 'Microphone permission is needed for voice calls.';
+  static String callCouldNotReach(String name) => 'Couldn\'t reach $name. Make sure Air Chat is open on their phone.';
+  static const String callNoAnswer = 'No answer';
+  static const String callDeclinedByPeer = 'Call declined';
+  static const String callBusy = 'On another call';
+  static const String callConnectionLost = 'Connection lost';
+  static const String callMicUnavailable = 'Microphone unavailable';
+  static const String callFailed = 'Call failed';
+  static String callLogTalked(String duration) => '📞 Voice call · $duration';
+  static const String callLogNoAnswer = '📞 Voice call · No answer';
+  static const String callLogDeclinedByPeer = '📞 Voice call · Declined';
+  static const String callLogBusy = '📞 Voice call · Busy';
+  static const String callLogCancelled = '📞 Cancelled voice call';
+  static const String callLogFailed = '📞 Voice call · Failed';
+  static const String callLogMissed = '📞 Missed voice call';
+  static const String callLogDeclined = '📞 Declined voice call';
+
   // ---------- Settings ----------
   static const String settings = 'Settings';
   static const String appearance = 'Appearance';

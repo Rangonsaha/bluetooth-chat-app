@@ -7,6 +7,7 @@ import 'package:bluetooth_chat_app/domain/entities/bluetooth_device.dart';
 import 'package:bluetooth_chat_app/domain/entities/chat_message.dart';
 import 'package:bluetooth_chat_app/presentation/navigation/app_navigator.dart';
 import 'package:bluetooth_chat_app/presentation/providers/bluetooth_provider.dart';
+import 'package:bluetooth_chat_app/presentation/providers/call_provider.dart';
 import 'package:bluetooth_chat_app/presentation/utils/peer_connection.dart';
 import 'package:bluetooth_chat_app/presentation/utils/time_format.dart';
 import 'package:bluetooth_chat_app/presentation/widgets/chat/attachment_picker_sheet.dart';
@@ -190,6 +191,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         );
   }
 
+  Future<void> _startCall() async {
+    final address = widget.deviceAddress;
+    if (address == null) return;
+    final error = await ref.read(callProvider.notifier).startCall(address, widget.deviceName);
+    if (error != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+    }
+  }
+
   void _showActionSheet(ChatMessage message) {
     final notifier = ref.read(bluetoothProvider.notifier);
     showModalBottomSheet<void>(
@@ -246,6 +256,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           onConnect: (widget.deviceAddress != null && !state.isConnecting && state.isBluetoothEnabled) ? _connect : null,
           onDisconnect: notifier.disconnect,
           onOpenDevices: () => AppNavigator.openDevices(context),
+          onCall: (hasPeer && state.isBluetoothEnabled && ref.read(callProvider.notifier).isSupported)
+              ? _startCall
+              : null,
         ),
         body: Column(
           children: [

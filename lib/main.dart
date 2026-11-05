@@ -7,6 +7,7 @@ import 'core/theme/app_theme.dart';
 import 'presentation/providers/settings_provider.dart';
 import 'presentation/screens/chat_list_screen.dart';
 import 'presentation/screens/chat_screen.dart';
+import 'presentation/widgets/call/call_overlay_host.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -56,6 +57,8 @@ class BluetoothChatApp extends ConsumerWidget {
       darkTheme: AppTheme.dark,
       themeMode: ref.watch(themeModeProvider),
       home: const ChatListScreen(),
+      // Voice calls: call screen + "return to call" banner over every screen.
+      builder: (context, child) => CallOverlayHost(child: child ?? const SizedBox.shrink()),
     );
   }
 }

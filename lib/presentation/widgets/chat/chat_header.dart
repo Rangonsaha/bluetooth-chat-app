@@ -18,6 +18,9 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
   final VoidCallback onDisconnect;
   final VoidCallback onOpenDevices;
 
+  /// Starts a voice call; the call button is hidden when null.
+  final VoidCallback? onCall;
+
   const ChatHeader({
     super.key,
     required this.name,
@@ -25,6 +28,7 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
     required this.onConnect,
     required this.onDisconnect,
     required this.onOpenDevices,
+    this.onCall,
   });
 
   @override
@@ -91,6 +95,13 @@ class ChatHeader extends StatelessWidget implements PreferredSizeWidget {
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
             child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+          ),
+        if (onCall != null)
+          IconButton(
+            tooltip: AppStrings.callTooltip,
+            icon: const Icon(Icons.call_rounded),
+            color: Theme.of(context).colorScheme.primary,
+            onPressed: onCall,
           ),
         PopupMenuButton<_ChatMenu>(
           tooltip: AppStrings.moreTooltip,
